@@ -26,6 +26,9 @@ export type OpeningCounterpart = (typeof OPENING_COUNTERPARTS)[number];
 /** Contrepartie par défaut : le stock et la trésorerie de départ viennent le plus souvent de l'activité passée. */
 export const DEFAULT_OPENING_COUNTERPART: OpeningCounterpart = '121000';
 
+/** Catégorie des encaissements nets d'une session de caisse, comptabilisés par l'écriture de clôture et non mouvement par mouvement. */
+export const POS_SALES = 'pos_sales';
+
 const MOVEMENT_COUNTERPART: Record<string, string> = {
   rent: '622200', electricity: '605200', water: '605100', fuel: '605300', transport: '618000', telecom: '628000', supplies: '605500', maintenance: '624000',
   salaries: '661000', taxes: '641000', bank_fees: '631000', owner_withdrawal: '104000', other_expense: '658000', capital: '101000', loan: '162000', other_income: '758000',
@@ -189,6 +192,8 @@ export class AccountingService {
     if (await this.already(trx, 'treasury_movement', movementId)) return;
     const m = await trx.selectFrom('treasury_movement as m').innerJoin('treasury_account as a', (j) => j.onRef('a.id', '=', 'm.account_id').onRef('a.company_id', '=', 'm.company_id'))
       .selectAll('m').select('a.ledger_code').where('m.id', '=', movementId).executeTakeFirstOrThrow();
+    // Encaissements d'une session de caisse : comptabilisés par l'écriture récapitulative de la clôture (journal CA).
+    if (m.category === POS_SALES) return;
     let counterpart: string; let contactId: string | null = null;
     if (m.category === 'customer_payment' || m.category === 'customer_refund') { counterpart = ACCOUNTS.customer; contactId = m.contact_id; }
     else if (m.category === 'supplier_payment') { counterpart = ACCOUNTS.supplier; contactId = m.contact_id; }
@@ -273,7 +278,7 @@ export class AccountingService {
     const has = (type: EntrySource) => (eb: any) => eb.not(eb.exists(eb.selectFrom('journal_entry as e').select('e.id').where('e.source_type', '=', type).where('e.reversed_by', 'is', null).whereRef('e.source_id', '=', 'x.id')));
     const sales = await trx.selectFrom('sales_document as x').select(['x.id', 'x.issue_date as date', 'x.created_at']).where('x.type', 'in', ['invoice', 'credit_note']).where('x.status', '!=', 'draft').where(has('sales_document')).execute();
     const purchases = await trx.selectFrom('purchase_document as x').select(['x.id', 'x.issue_date as date', 'x.created_at']).where('x.type', '=', 'invoice').where('x.status', '!=', 'draft').where(has('purchase_document')).execute();
-    const movements = await trx.selectFrom('treasury_movement as x').select(['x.id', 'x.date', 'x.created_at']).where('x.status', '=', 'posted').where(has('treasury_movement')).execute();
+    const movements = await trx.selectFrom('treasury_movement as x').select(['x.id', 'x.date', 'x.created_at']).where('x.status', '=', 'posted').where('x.category', '!=', POS_SALES).where(has('treasury_movement')).execute();
     const openings = [];
     for (const a of await trx.selectFrom('treasury_account').select(['id', 'opening_date', 'created_at']).execute()) {
       if ((await this.openingGap(trx, a.id)).gap) openings.push({ id: a.id, date: a.opening_date, created_at: a.created_at, kind: 'opening' as const });

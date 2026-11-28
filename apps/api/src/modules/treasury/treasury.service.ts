@@ -132,7 +132,13 @@ export class TreasuryService {
     const siteId = input.siteId ?? workingSite(t);
     assertSiteAccess(t, siteId);
     if (input.kind === 'cash' && (input.openingBalance ?? 0) < 0) throw badRequest("Le solde d'ouverture d'une caisse ne peut pas être négatif.", undefined, 'negative_cash');
-    return this.db.tenant(t.ctx, async (trx) => {
+    return this.db.tenant(t.ctx, (trx) => this.createAccountIn(trx, t, input, siteId));
+  }
+
+  /** Création d'un compte dans une transaction existante (moyen de paiement de caisse activé, par exemple). */
+  async createAccountIn(trx: TenantTrx, t: TenantInfo, input: { kind: TreasuryKind; name: string; bankName?: string | null; accountNumber?: string | null; openingBalance?: number; openingDate?: string; openingCounterpart?: OpeningCounterpart }, siteId?: string | null) {
+    this.assertBank(t, input.kind);
+    {
       const exists = await trx.selectFrom('treasury_account').select('id').where('name', '=', input.name).executeTakeFirst();
       if (exists) throw conflict(`Un compte s'appelle déjà « ${input.name} ».`, 'account_name_taken');
       // Sous-compte comptable suivant, sur 6 chiffres : 571100, 571200… (caisse), 521100… (banque), 552100… (mobile money)
@@ -149,7 +155,7 @@ export class TreasuryService {
       await this.accounting.postOpening(trx, t, a.id);
       await this.audit.tenant(trx, t.ctx, { action: 'treasury_account.created', entityType: 'treasury_account', entityId: a.id, data: { name: input.name, kind: input.kind, openingBalance: input.openingBalance ?? 0 } });
       return a;
-    });
+    }
   }
 
   async updateAccount(t: TenantInfo, id: string, input: { name?: string; bankName?: string | null; accountNumber?: string | null; openingBalance?: number; openingDate?: string; openingCounterpart?: OpeningCounterpart }) {

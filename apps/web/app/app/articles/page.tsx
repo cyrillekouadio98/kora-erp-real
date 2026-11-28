@@ -9,7 +9,7 @@ import { ImportButton } from '@/components/import';
 import { productsImport } from '@/components/import-configs';
 import { Alert, Field, Pill, useAction } from '@/components/ui';
 
-const EMPTY = { kind: 'good', name: '', description: '', unit: 'unité', salePrice: 0, purchasePrice: '', vatRate: 18, barcode: '', siteId: 'auto' };
+const EMPTY = { kind: 'good', name: '', description: '', unit: 'unité', salePrice: 0, purchasePrice: '', vatRate: 18, barcode: '', category: '', siteId: 'auto' };
 const FIELDS = Object.keys(EMPTY) as (keyof typeof EMPTY)[];
 
 /** Le module s'adapte à l'activité de l'entreprise (fiche entreprise) : libellés, type par défaut, colonnes et champs. */
@@ -78,6 +78,7 @@ export default function ProductsPage() {
     const body: any = Object.fromEntries(FIELDS.map((k) => [k, edit[k]]));
     body.purchasePrice = body.purchasePrice === '' || body.purchasePrice === null ? null : Number(body.purchasePrice);
     body.barcode = body.barcode?.trim() || null;
+    body.category = body.category?.trim() || null;
     if (!multiSite) delete body.siteId; else if (body.siteId === 'auto') delete body.siteId; else body.siteId = body.siteId || null;
     if (openingEditable && Number(edit.openingQty) > 0) {
       body.openingStock = { quantity: Number(edit.openingQty), warehouseId: edit.openingWarehouse || null, counterpart: edit.openingCounterpart || DEFAULT_OPENING_COUNTERPART,
@@ -164,6 +165,8 @@ export default function ProductsPage() {
               <label className="field">Code (automatique)
                 <span className="input contact-code">{edit.id ? edit.code : (nextCode || '…')}{!edit.id && <span className="small muted"> attribué à l&apos;enregistrement</span>}</span></label>
               <Field label="Unité" value={edit.unit} onChange={set('unit')} placeholder={m.units} />
+              <Field label="Catégorie (onglet de la caisse)" value={edit.category ?? ''} onChange={set('category')} placeholder="Ex. Boissons" maxLength={40} list="product-categories" />
+              <datalist id="product-categories">{[...new Set((rows ?? []).map((p: any) => p.category).filter(Boolean))].map((c: any) => <option key={c} value={c} />)}</datalist>
               {edit.kind === 'good' && <Field label="Code-barres (scanné à la caisse)" value={edit.barcode ?? ''} onChange={set('barcode')} placeholder="Ex. 6151100000017" pattern="[A-Za-z0-9._\-]*" maxLength={40} />}
               {trade && edit.kind === 'good' && <Field label={m.cost} type="number" min={0} step="any" value={edit.purchasePrice ?? ''} onChange={set('purchasePrice')} />}
               <Field label={edit.kind === 'service' && !services ? 'Prix de vente HT (FCFA)' : m.price} type="number" min={0} step="any" required value={edit.salePrice} onChange={set('salePrice')} />

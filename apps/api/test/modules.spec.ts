@@ -92,7 +92,7 @@ describe('Modules activables par entreprise', () => {
     const res = Object.fromEntries(r.modules.map((m: any) => [m.key, m.result]));
     expect(res).toMatchObject({ accounting: 'removed', calendar: 'removed', payroll: 'unchanged', employees: 'unchanged', stock: 'unchanged', pos: 'unchanged', purchases: 'unchanged' });
     expect((await ctx()).disabledModules.sort()).toEqual(['accounting', 'calendar']);
-    expect((await client.agent.get('/company/pos/registers')).body).toHaveLength(0);
+    expect((await client.agent.get('/company/pos/configs')).body).toHaveLength(0);
     // Rejouable : rien ne change la deuxième fois.
     const again = (await sales.agent.post(`/platform/companies/${client.companyId}/profiles/boutique`).send({ registers: 2, purchases: true, accounting: false })).body;
     expect(again.modules.every((m: any) => m.result === 'unchanged')).toBe(true);

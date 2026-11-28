@@ -43,7 +43,7 @@ export function RoleEditor({ role, onClose, onSaved }: { role: RoleDraft; onClos
               ...ACTION_KEYS.map((a) => <div key={`${m.key}.${a}`} className="c">{(m.actions ?? ACTION_KEYS).includes(a) && <input type="checkbox" aria-label={`${m.label} ${catalog.actions[a]}`} checked={edit.permissions.includes(`${m.key}.${a}`)} onChange={() => toggle(`${m.key}.${a}`)} />}</div>),
             ])}
           </div></div>
-          {[['Administration', catalog.core, false], ['Permissions sensibles (propriétaire uniquement)', catalog.sensitive, true], ['Espace personnel', catalog.self, false]].map(([title, perms, sensitive]: any) => (
+          {[['Point de vente', catalog.pos ?? {}, false], ['Administration', catalog.core, false], ['Permissions sensibles (propriétaire uniquement)', catalog.sensitive, true], ['Espace personnel', catalog.self, false]].map(([title, perms, sensitive]: any) => (
             <fieldset key={title} style={{ border: 0, padding: 0, display: 'grid', gap: 4 }}>
               <legend className="small" style={{ fontWeight: 600, marginBottom: 6, color: sensitive ? 'var(--crit)' : undefined }}>{title}</legend>
               {Object.entries(perms).map(([k, label]: any) => <label key={k} className="row small"><input type="checkbox" checked={edit.permissions.includes(k)} onChange={() => toggle(k)} disabled={sensitive && !ctx?.isOwner} /> {label}</label>)}

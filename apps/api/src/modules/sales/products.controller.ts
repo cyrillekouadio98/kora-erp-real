@@ -31,6 +31,8 @@ const ProductSchema = z.object({
   /** Site de l'article (null = tous les sites). */
   siteId: z.string().uuid({ message: 'Site inconnu' }).nullable().optional(),
   barcode: z.string().trim().max(40).regex(/^[A-Za-z0-9._-]*$/, { message: 'Code-barres : chiffres et lettres uniquement, sans espace' }).transform((v) => v || null).nullable().optional(),
+  /** Catégorie : onglet de la grille de la caisse. */
+  category: z.string().trim().max(40, { message: 'Catégorie : 40 caractères au plus' }).transform((v) => v || null).nullable().optional(),
 }).strict();
 
 /** Stock initial saisi avec l'article (quantité, coût unitaire HT, entrepôt). */
@@ -44,9 +46,9 @@ const OpeningStockSchema = z.object({
   date: isoDate.optional(),
 }).strict();
 
-const COLUMNS = { kind: 'kind', name: 'name', description: 'description', unit: 'unit', salePrice: 'sale_price', purchasePrice: 'purchase_price', vatRate: 'vat_rate', barcode: 'barcode', siteId: 'site_id' } as const;
+const COLUMNS = { kind: 'kind', name: 'name', description: 'description', unit: 'unit', salePrice: 'sale_price', purchasePrice: 'purchase_price', vatRate: 'vat_rate', barcode: 'barcode', siteId: 'site_id', category: 'category' } as const;
 const SELECT = ['id', 'code', 'kind', 'name', 'description', 'unit', 'sale_price as salePrice', 'purchase_price as purchasePrice', 'vat_rate as vatRate', 'archived_at as archivedAt',
-  'track_stock as trackStock', 'track_lots as trackLots', 'stock_qty as stockQty', 'barcode', 'site_id as siteId'] as const;
+  'track_stock as trackStock', 'track_lots as trackLots', 'stock_qty as stockQty', 'barcode', 'site_id as siteId', 'category'] as const;
 
 const toNumbers = <T extends { salePrice: string; purchasePrice: string | null; vatRate: string; stockQty: string }>(p: T) =>
   ({ ...p, salePrice: Number(p.salePrice), purchasePrice: p.purchasePrice === null ? null : Number(p.purchasePrice), vatRate: Number(p.vatRate), stockQty: Number(p.stockQty) });

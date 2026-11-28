@@ -25,8 +25,8 @@ export const BUSINESS_MODULES = {
   evaluations: { label: 'Évaluations', entitlement: 'hr' },
   // Rapport de gestion : chiffre d'affaires, marge, dépenses et résultat ; seules la consultation et l'export ont un sens.
   reports: { label: 'Rapports', entitlement: 'sales', actions: ['read', 'export'] },
-  // Point de vente : vendre (ouvrir sa session, encaisser, clôturer), clôturer la session d'un autre (valider), gérer les caisses (administrer).
-  pos: { label: 'Point de vente', entitlement: 'sales', actions: ['read', 'create', 'validate', 'export', 'admin'] },
+  // Point de vente : consulter (tickets, sessions, rapports) et gérer les caisses ; les droits propres à la caisse sont dans POS_PERMISSIONS.
+  pos: { label: 'Point de vente', entitlement: 'sales', actions: ['read', 'admin'] },
 } as const satisfies Record<string, { label: string; entitlement: string; actions?: readonly Action[] }>;
 export type BusinessModule = keyof typeof BUSINESS_MODULES;
 
@@ -52,6 +52,14 @@ export const SENSITIVE_PERMISSIONS: Record<string, string> = {
   'data.export_all': "Exporter l'intégralité des données de l'entreprise",
 };
 
+/** Droits propres à la caisse (module Point de vente, soumis à l'abonnement comme lui). */
+export const POS_PERMISSIONS: Record<string, string> = {
+  'pos.sell': 'Vendre : ouvrir une session, encaisser, saisir les mouvements et le comptage',
+  'pos.refund': 'Faire un retour (avoir) sur un ticket',
+  'pos.discount_override': 'Autoriser une remise au-delà du plafond de la caisse (code responsable)',
+  'pos.session_close': 'Valider la clôture des sessions (stock et écritures comptables)',
+};
+
 /** Accès limités à ses propres données (espace employé). */
 export const SELF_PERMISSIONS: Record<string, string> = {
   'employees.self': 'Voir sa propre fiche',
@@ -68,7 +76,7 @@ export function allPermissions(): Record<string, string> {
   for (const [m, def] of Object.entries(BUSINESS_MODULES)) {
     for (const a of moduleActions(m)) out[`${m}.${a}`] = `${def.label} : ${ACTIONS[a].toLowerCase()}`;
   }
-  return { ...out, ...CORE_PERMISSIONS, ...SENSITIVE_PERMISSIONS, ...SELF_PERMISSIONS };
+  return { ...out, ...POS_PERMISSIONS, ...CORE_PERMISSIONS, ...SENSITIVE_PERMISSIONS, ...SELF_PERMISSIONS };
 }
 export const PERMISSION_KEYS = new Set(Object.keys(allPermissions()));
 export const isSensitive = (p: string) => p in SENSITIVE_PERMISSIONS;
@@ -93,29 +101,29 @@ export const DEFAULT_ROLES: RoleTemplate[] = [
   {
     key: 'owner', name: 'Propriétaire / administrateur', description: "Tous les droits sur l'entreprise",
     permissions: [
-      ...expand({ contacts: 'LCMNEA', products: 'LCMNEA', stock: 'LCMVNEA', sales: 'LCMVNEA', purchases: 'LCMVNEA', cash: 'LCMVNEA', bank: 'LCMVNEA', accounting: 'LCMVNEA', employees: 'LCMNEA', leave: 'LCMVNEA', payroll: 'LCMVNEA', calendar: 'LCMVNEA', evaluations: 'LCMVNEA', reports: 'LE', pos: 'LCVEA' }),
+      ...expand({ contacts: 'LCMNEA', products: 'LCMNEA', stock: 'LCMVNEA', sales: 'LCMVNEA', purchases: 'LCMVNEA', cash: 'LCMVNEA', bank: 'LCMVNEA', accounting: 'LCMVNEA', employees: 'LCMNEA', leave: 'LCMVNEA', payroll: 'LCMVNEA', calendar: 'LCMVNEA', evaluations: 'LCMVNEA', reports: 'LE', pos: 'LA' }), ...Object.keys(POS_PERMISSIONS),
       ...Object.keys(CORE_PERMISSIONS), ...Object.keys(SENSITIVE_PERMISSIONS),
     ],
   },
   {
     key: 'director', name: 'Directeur / gérant', description: 'Pilotage et validations',
-    permissions: [...expand({ contacts: 'LE', products: 'LE', stock: 'LE', sales: 'LVE', purchases: 'LVE', cash: 'LVE', bank: 'LVE', accounting: 'LE', employees: 'LE', leave: 'LV', payroll: 'LVE', calendar: 'LCMN', evaluations: 'LCMV', reports: 'LE', pos: 'LVE' }), 'users.read', 'settings.read', 'audit.read', 'billing.read'],
+    permissions: [...expand({ contacts: 'LE', products: 'LE', stock: 'LE', sales: 'LVE', purchases: 'LVE', cash: 'LVE', bank: 'LVE', accounting: 'LE', employees: 'LE', leave: 'LV', payroll: 'LVE', calendar: 'LCMN', evaluations: 'LCMV', reports: 'LE', pos: 'L' }), 'pos.refund', 'pos.discount_override', 'pos.session_close', 'users.read', 'settings.read', 'audit.read', 'billing.read'],
   },
   {
     key: 'accountant', name: 'Comptable', description: 'Comptabilité, achats et banque',
-    permissions: [...expand({ contacts: 'LCME', products: 'LCME', stock: 'LCMVE', sales: 'LE', purchases: 'LCMVNE', cash: 'LE', bank: 'LCMVNE', accounting: 'LCMVNE', payroll: 'LE', calendar: 'LCM', reports: 'LE', pos: 'LE' }), 'settings.read', 'settings.tax', 'accounting.close', 'accounting.reverse'],
+    permissions: [...expand({ contacts: 'LCME', products: 'LCME', stock: 'LCMVE', sales: 'LE', purchases: 'LCMVNE', cash: 'LE', bank: 'LCMVNE', accounting: 'LCMVNE', payroll: 'LE', calendar: 'LCM', reports: 'LE', pos: 'L' }), 'settings.read', 'settings.tax', 'accounting.close', 'accounting.reverse'],
   },
   {
     key: 'finance_manager', name: 'Responsable financier', description: 'Trésorerie et validations financières',
-    permissions: [...expand({ contacts: 'LE', products: 'LE', stock: 'LE', sales: 'LVE', purchases: 'LVE', cash: 'LVE', bank: 'LCMVNE', accounting: 'LVE', payroll: 'LE', calendar: 'LCM', reports: 'LE', pos: 'LVE' }), 'settings.read', 'billing.read'],
+    permissions: [...expand({ contacts: 'LE', products: 'LE', stock: 'LE', sales: 'LVE', purchases: 'LVE', cash: 'LVE', bank: 'LCMVNE', accounting: 'LVE', payroll: 'LE', calendar: 'LCM', reports: 'LE', pos: 'L' }), 'pos.refund', 'pos.discount_override', 'pos.session_close', 'settings.read', 'billing.read'],
   },
-  { key: 'cashier', name: 'Caissier', description: 'Encaissements et décaissements', permissions: expand({ contacts: 'L', products: 'L', stock: 'L', sales: 'L', cash: 'LC', calendar: 'L', pos: 'LC' }) },
-  { key: 'sales_rep', name: 'Commercial', description: 'Clients, devis et ventes', permissions: expand({ contacts: 'LCM', products: 'L', stock: 'L', sales: 'LCM', calendar: 'LCMN', pos: 'LC' }) },
+  { key: 'cashier', name: 'Caissier', description: 'Encaissements et décaissements', permissions: [...expand({ contacts: 'L', products: 'L', stock: 'L', sales: 'L', cash: 'LC', calendar: 'L', pos: 'L' }), 'pos.sell'] },
+  { key: 'sales_rep', name: 'Commercial', description: 'Clients, devis et ventes', permissions: [...expand({ contacts: 'LCM', products: 'L', stock: 'L', sales: 'LCM', calendar: 'LCMN', pos: 'L' }), 'pos.sell'] },
   { key: 'storekeeper', name: 'Magasinier', description: 'Réceptions, sorties, transferts et inventaires', permissions: expand({ contacts: 'L', products: 'L', stock: 'LCMVE', sales: 'L', purchases: 'L', calendar: 'LCM' }) },
   { key: 'hr_manager', name: 'Responsable RH', description: 'Employés et congés', permissions: expand({ employees: 'LCMNE', leave: 'LCMVNE', payroll: 'L', calendar: 'LCMN', evaluations: 'LCMVNE' }) },
   { key: 'payroll_manager', name: 'Gestionnaire de paie', description: 'Calcul et validation de la paie', permissions: [...expand({ employees: 'LM', leave: 'L', payroll: 'LCMVE', calendar: 'L', evaluations: 'L' }), 'payroll.salaries', 'employees.bank_details'] },
   { key: 'employee', name: 'Employé', description: 'Espace personnel', permissions: Object.keys(SELF_PERMISSIONS) },
-  { key: 'auditor', name: 'Auditeur / consultant', description: 'Lecture seule, accès limité dans le temps', permissions: [...expand({ contacts: 'L', products: 'LE', stock: 'LE', sales: 'LE', purchases: 'LE', cash: 'LE', bank: 'LE', accounting: 'LE', calendar: 'L', reports: 'LE', pos: 'LE' }), 'settings.read', 'audit.read'] },
+  { key: 'auditor', name: 'Auditeur / consultant', description: 'Lecture seule, accès limité dans le temps', permissions: [...expand({ contacts: 'L', products: 'LE', stock: 'LE', sales: 'LE', purchases: 'LE', cash: 'LE', bank: 'LE', accounting: 'LE', calendar: 'L', reports: 'LE', pos: 'L' }), 'settings.read', 'audit.read'] },
 ];
 
 // Garde-fou : chaque permission d'un rôle standard existe dans le catalogue.

@@ -87,10 +87,10 @@ describe("Création d'un article avec son stock initial", () => {
     expect((await owner.agent.get('/company/stock')).body.items.find((p: any) => p.name === 'Poussins chair')).toMatchObject({ quantity: 500 });
     // Caisse de chaque site : seuls ses articles et les articles communs y sont proposés.
     await as(main);
-    const reg1 = (await owner.agent.post('/company/pos/registers').send({ name: 'Caisse principale' })).body.id;
+    const reg1 = (await owner.agent.post('/company/pos/configs').send({ name: 'Caisse principale' })).body.id;
     await as(site2);
-    const reg2 = (await owner.agent.post('/company/pos/registers').send({ name: 'Caisse poussins' })).body.id;
-    const catalog = async (r: string) => (await owner.agent.get(`/company/pos/registers/${r}/catalog`)).body.map((p: any) => p.name);
+    const reg2 = (await owner.agent.post('/company/pos/configs').send({ name: 'Caisse poussins' })).body.id;
+    const catalog = async (r: string) => (await owner.agent.get(`/company/pos/configs/${r}/catalog`)).body.map((p: any) => p.name);
     expect(await catalog(reg1)).not.toContain('Poussins chair');
     expect(await catalog(reg2)).toEqual(expect.arrayContaining(['Poussins chair', 'Sachet plastique']));
     await as(null);

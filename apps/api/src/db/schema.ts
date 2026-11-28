@@ -80,35 +80,44 @@ export interface AuditLogTable {
 export interface NumberingSequenceTable { company_id: string; doc_type: string; year: number; prefix: string; next_value: Generated<string>; }
 export interface OutboxEventTable { company_id: string; id: Generated<string>; type: string; payload: Json; dedupe_key: string; created_at: Generated<Date>; processed_at: TsNullable; }
 
-export interface PosRegisterTable {
-  company_id: string; id: Generated<string>; site_id: string; name: string; warehouse_id: string; cash_account_id: string; customer_id: string;
-  archived_at: TsNullable; created_at: Generated<Date>; updated_at: Generated<Date>;
+type NumCol = ColumnType<string, number | string, number | string>;
+type NumOpt = ColumnType<string | null, number | null | undefined, number | null>;
+export interface PosConfigTable {
+  company_id: string; id: Generated<string>; site_id: string; name: string; warehouse_id: string; cash_account_id: string;
+  ticket_prefix: string; last_ticket_seq: Generated<number>; max_discount_pct: NumDefault; printer_width: Generated<number>; auto_print: Generated<boolean>;
+  receipt_header: string | null; receipt_footer: string | null; archived_at: TsNullable; created_at: Generated<Date>; updated_at: Generated<Date>;
 }
-export interface DiningAreaTable { company_id: string; id: Generated<string>; site_id: string; name: string; position: Generated<number>; archived_at: TsNullable; created_at: Generated<Date>; }
-export interface DiningTableTable {
-  company_id: string; id: Generated<string>; site_id: string; area_id: string; name: string; seats: Generated<number>; shape: Generated<'square' | 'round' | 'long'>;
-  x: Generated<number>; y: Generated<number>; archived_at: TsNullable; created_at: Generated<Date>;
+export type PosMethodType = 'cash' | 'card' | 'mobile_money' | 'bank_transfer';
+export type MobileOperator = 'orange' | 'mtn' | 'moov' | 'wave';
+export interface PaymentMethodTable {
+  company_id: string; id: Generated<string>; name: string; type: PosMethodType; operator: MobileOperator | null; treasury_account_id: string | null;
+  position: Generated<number>; archived_at: TsNullable; created_at: Generated<Date>;
 }
-export interface TableOrderTable {
-  company_id: string; id: Generated<string>; site_id: string; table_id: string; status: Generated<'open' | 'paid' | 'cancelled'>; guests: Generated<number>; note: string | null;
-  opened_by: string; opened_at: Generated<Date>; ticket_id: string | null; closed_by: string | null; closed_at: TsNullable; cancel_reason: string | null;
-}
-export interface TableOrderLineTable {
-  company_id: string; id: Generated<string>; site_id: string; order_id: string; product_id: string | null; description: string; unit: string | null;
-  quantity: ColumnType<string, number, number>; unit_price: ColumnType<string, number, number>; vat_rate: ColumnType<string, number, number>; note: string | null; created_by: string; created_at: Generated<Date>;
-  sent_at: TsNullable; kitchen_ticket_id: string | null;
-}
-export interface ProductRecipeTable { company_id: string; product_id: string; ingredient_id: string; quantity: ColumnType<string, number, number>; position: Generated<number>; }
-export interface KitchenTicketTable {
-  company_id: string; id: Generated<string>; site_id: string; order_id: string; station: 'kitchen' | 'bar'; number: number; status: Generated<'pending' | 'ready' | 'served' | 'cancelled'>;
-  created_by: string; created_at: Generated<Date>; ready_at: TsNullable; ready_by: string | null; served_at: TsNullable;
-}
+export interface PosConfigPaymentMethodTable { company_id: string; config_id: string; payment_method_id: string; }
 export interface PosSessionTable {
-  company_id: string; id: Generated<string>; site_id: string; register_id: string; number: string; status: Generated<'open' | 'closed'>;
-  opening_float: NumDefault; opened_by: string; opened_at: Generated<Date>; expected_cash: ColumnType<string | null, number | null | undefined, number | null>;
-  counted_cash: ColumnType<string | null, number | null | undefined, number | null>; difference: ColumnType<string | null, number | null | undefined, number | null>;
-  closing_note: string | null; closed_by: string | null; closed_at: TsNullable;
+  company_id: string; id: Generated<string>; site_id: string; config_id: string; number: string; status: Generated<'open' | 'closing' | 'closed'>;
+  opening_float: NumDefault; opened_by: string; opened_at: Generated<Date>; expected_cash: NumOpt; counted_cash: NumOpt; difference: NumOpt;
+  closing_note: string | null; closed_by: string | null; closed_at: TsNullable; counted_by: string | null; counted_at: TsNullable; entry_id: string | null; legacy: Generated<boolean>;
 }
+export interface PosOrderTable {
+  company_id: string; id: Generated<string>; client_uuid: string; site_id: string; config_id: string; session_id: string; seq: number; number: string;
+  type: 'sale' | 'refund'; origin_order_id: string | null; contact_id: string | null; cashier_id: string; approved_by: string | null; reason: string | null; restock: Generated<boolean>;
+  total_discount: NumDefault; total_ht: NumCol; total_vat: NumCol; total_ttc: NumCol; change_given: NumDefault; public_token: string; sold_at: ColumnType<Date, Date | string, Date | string>;
+  offline: Generated<boolean>; created_at: Generated<Date>;
+}
+export interface PosOrderLineTable {
+  company_id: string; id: Generated<string>; order_id: string; position: number; product_id: string; product_kind: 'good' | 'service'; description: string; unit: string | null;
+  quantity: NumCol; list_price: NumCol; unit_price: NumCol; discount_pct: NumDefault; discount_amount: NumDefault; vat_rate: NumCol;
+  total_ht: NumCol; total_vat: NumCol; total_ttc: NumCol; origin_line_id: string | null;
+}
+export interface PosPaymentTable {
+  company_id: string; id: Generated<string>; order_id: string; payment_method_id: string; amount: NumCol; tendered: NumOpt; reference: string | null;
+}
+export interface PosCashMoveTable {
+  company_id: string; id: Generated<string>; site_id: string; session_id: string; direction: 'in' | 'out'; category: string; amount: NumCol; reason: string;
+  created_by: string; created_at: Generated<Date>;
+}
+export interface PosPinTable { company_id: string; user_id: string; pin_hash: string; failures: Generated<number>; locked_until: TsNullable; updated_at: Generated<Date>; }
 export interface ContactTable {
   company_id: string; id: Generated<string>; code: string; kind: 'customer' | 'supplier' | 'both'; legal_type: Generated<'company' | 'individual'>;
   name: string; tax_id: string | null; rccm: string | null; email: string | null; phone: string | null; address: string | null; city: string | null;
@@ -126,8 +135,8 @@ export interface ProductTable {
   vat_rate: ColumnType<string, number | string | undefined, number | string>; archived_at: TsNullable; created_by: string | null; created_at: Generated<Date>; updated_at: Generated<Date>;
   track_lots: Generated<boolean>; track_stock: Generated<boolean>; barcode: ColumnType<string | null, string | null | undefined, string | null>; min_stock: ColumnType<string | null, number | string | null | undefined, number | string | null>;
   stock_qty: NumDefault; stock_value: NumDefault; avg_cost: NumDefault; site_id: ColumnType<string | null, string | null | undefined, string | null>;
-  /** Poste de préparation au restaurant : cuisine, bar ou aucun (servi tel quel). */
-  prep_station: Generated<'kitchen' | 'bar' | 'none'>;
+  /** Catégorie (onglet de la grille de la caisse). */
+  category: ColumnType<string | null, string | null | undefined, string | null>;
 }
 export type SalesDocType = 'quote' | 'order' | 'invoice' | 'credit_note';
 export type SalesDocStatus = 'draft' | 'sent' | 'accepted' | 'refused' | 'ordered' | 'invoiced' | 'confirmed' | 'cancelled' | 'issued' | 'partially_paid' | 'paid' | 'credited';
@@ -176,7 +185,7 @@ export interface TreasuryAccountTable {
   company_id: string; site_id: Generated<string>; id: Generated<string>; kind: TreasuryKind; name: string; bank_name: string | null; account_number: string | null; ledger_code: string;
   opening_balance: NumDefault; opening_date: ColumnType<string, string | undefined, string>; opening_counterpart: ColumnType<string, string | undefined, string>; archived_at: TsNullable; created_at: Generated<Date>; updated_at: Generated<Date>;
 }
-export type MovementSource = 'sales_payment' | 'purchase_payment' | 'sales_refund' | 'payroll' | 'expense' | 'income' | 'transfer' | 'cash_count' | 'stock_purchase' | 'formation' | 'reversal';
+export type MovementSource = 'sales_payment' | 'purchase_payment' | 'sales_refund' | 'payroll' | 'expense' | 'income' | 'transfer' | 'cash_count' | 'stock_purchase' | 'formation' | 'pos_session' | 'reversal';
 export interface TreasuryMovementTable {
   company_id: string; id: Generated<string>; account_id: string; date: DateCol; direction: 'in' | 'out'; amount: Num; category: string; label: string;
   contact_id: string | null; source_type: MovementSource; source_id: string | null; transfer_id: string | null; reversal_of: string | null; reversed_by: string | null;
@@ -194,7 +203,7 @@ export interface CompanyFormationStepTable {
 
 export interface LedgerAccountTable { company_id: string; code: string; name: string; is_system: Generated<boolean>; archived_at: TsNullable; created_at: Generated<Date>; }
 export interface JournalTable { company_id: string; code: string; name: string; }
-export type EntrySource = 'manual' | 'sales_document' | 'purchase_document' | 'treasury_movement' | 'treasury_opening' | 'stock_opening' | 'stock_variation' | 'payroll_run' | 'year_closing' | 'formation' | 'fixed_asset' | 'reversal';
+export type EntrySource = 'manual' | 'sales_document' | 'purchase_document' | 'treasury_movement' | 'treasury_opening' | 'stock_opening' | 'stock_variation' | 'payroll_run' | 'year_closing' | 'formation' | 'fixed_asset' | 'pos_session' | 'reversal';
 export interface JournalEntryTable {
   company_id: string; site_id: string | null; id: Generated<string>; journal_code: string; number: string | null; date: string; label: string; reference: string | null;
   status: Generated<'draft' | 'posted'>; source_type: EntrySource; source_id: string | null; reversal_of: string | null; reversed_by: string | null;
@@ -362,7 +371,7 @@ export interface DB {
   subscription_event: SubscriptionEventTable; platform_invoice: PlatformInvoiceTable; platform_payment: PlatformPaymentTable;
   payment_webhook_event: PaymentWebhookEventTable; notification: NotificationTable; support_access_grant: SupportAccessGrantTable;
   audit_log: AuditLogTable; numbering_sequence: NumberingSequenceTable; outbox_event: OutboxEventTable; contact: ContactTable;
-  pos_register: PosRegisterTable; pos_session: PosSessionTable; dining_area: DiningAreaTable; dining_table: DiningTableTable; table_order: TableOrderTable; table_order_line: TableOrderLineTable; kitchen_ticket: KitchenTicketTable; product_recipe: ProductRecipeTable; company_formation: CompanyFormationTable; company_formation_step: CompanyFormationStepTable;
+  pos_config: PosConfigTable; pos_session: PosSessionTable; payment_method: PaymentMethodTable; pos_config_payment_method: PosConfigPaymentMethodTable; pos_order: PosOrderTable; pos_order_line: PosOrderLineTable; pos_payment: PosPaymentTable; pos_cash_move: PosCashMoveTable; pos_pin: PosPinTable; company_formation: CompanyFormationTable; company_formation_step: CompanyFormationStepTable;
   product: ProductTable; sales_document: SalesDocumentTable; sales_document_line: SalesDocumentLineTable; sales_payment: SalesPaymentTable; sales_reminder: SalesReminderTable;
   purchase_document: PurchaseDocumentTable; purchase_document_line: PurchaseDocumentLineTable; purchase_payment: PurchasePaymentTable;
   treasury_account: TreasuryAccountTable; treasury_movement: TreasuryMovementTable;

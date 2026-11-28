@@ -209,7 +209,7 @@ export class SetupService {
     const t = await this.tenantFor(auth, id, ip);
     const created: string[] = [], existing: string[] = [];
     const { registers, accounts } = await this.db.tenant(t.ctx, async (trx) => ({
-      registers: await trx.selectFrom('pos_register').select(['name', 'cash_account_id']).where('archived_at', 'is', null).execute(),
+      registers: await trx.selectFrom('pos_config').select(['name', 'cash_account_id']).where('archived_at', 'is', null).execute(),
       accounts: await trx.selectFrom('treasury_account').select(['id', 'name']).where('kind', '=', 'cash').where('archived_at', 'is', null).orderBy('created_at').execute(),
     }));
     const used = new Set(registers.map((r) => r.cash_account_id));
@@ -220,7 +220,7 @@ export class SetupService {
         ?? (i === 1 ? accounts.find((a) => a.name === 'Caisse principale' && !used.has(a.id)) : undefined);
       if (!account) account = { id: (await this.treasury.createAccount(t, { kind: 'cash', name: accounts.some((a) => a.name === name) ? `${name} (point de vente)` : name })).id, name };
       used.add(account.id);
-      await this.pos.createRegister(t, { name, cashAccountId: account.id });
+      await this.pos.createConfig(t, { name, cashAccountId: account.id });
       created.push(name);
     }
     return { created, existing };

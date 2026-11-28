@@ -49,6 +49,11 @@ export class DashboardService {
           .select([sql<string>`to_char(p.paid_on, 'YYYY-MM')`.as('m'), (eb) => eb.fn.sum<string>('p.amount').as('a')])
           .where('p.paid_on', '>=', from).$call((q) => inScope(q, t, 'd.site_id')).groupBy('m').execute();
         for (const p of pays) if (at(p.m)) at(p.m).collected += Number(p.a);
+        // Ventes de caisse : réglées sur-le-champ, retours déduits.
+        const pos = await trx.selectFrom('pos_order as o').select([sql<string>`to_char(o.sold_at, 'YYYY-MM')`.as('m'),
+          sql<string>`sum(case when o.type = 'sale' then o.total_ht else -o.total_ht end)`.as('ht'), sql<string>`sum(case when o.type = 'sale' then o.total_ttc else -o.total_ttc end)`.as('ttc')])
+          .where(sql`o.sold_at::date`, '>=', from).$call((q) => inScope(q, t, 'o.site_id')).groupBy('m').execute();
+        for (const p of pos) if (at(p.m)) { at(p.m).revenueHt += Number(p.ht); at(p.m).collected += Number(p.ttc); }
       }
       if (purchases) {
         const bills = await trx.selectFrom('purchase_document').select([sql<string>`to_char(issue_date, 'YYYY-MM')`.as('m'), (eb) => eb.fn.sum<string>('total_ht').as('ht')])
@@ -82,8 +87,17 @@ export class DashboardService {
           .innerJoin('product as p', (j) => j.onRef('p.id', '=', 'l.product_id').onRef('p.company_id', '=', 'l.company_id'))
           .select(['p.name', 'p.unit', sql<string>`sum(${sign} * l.total_ht)`.as('amount'), sql<string>`sum(${sign} * l.quantity * l.unit_factor)`.as('quantity')])
           .where('d.type', 'in', ['invoice', 'credit_note']).where('d.status', '!=', 'draft').where('d.issue_date', '>=', from).$call((q) => inScope(q, t, 'd.site_id'))
-          .groupBy(['p.name', 'p.unit']).orderBy('amount', 'desc').limit(5).execute())
-          .map((r) => ({ name: r.name, unit: r.unit, amount: round(Number(r.amount)), quantity: Number(r.quantity) })).filter((r) => r.amount > 0);
+          .groupBy(['p.name', 'p.unit']).execute())
+          .map((r) => ({ name: r.name, unit: r.unit, amount: Number(r.amount), quantity: Number(r.quantity) }));
+        const pos = await trx.selectFrom('pos_order_line as l').innerJoin('pos_order as o', (j) => j.onRef('o.id', '=', 'l.order_id').onRef('o.company_id', '=', 'l.company_id'))
+          .innerJoin('product as p', (j) => j.onRef('p.id', '=', 'l.product_id').onRef('p.company_id', '=', 'l.company_id'))
+          .select(['p.name', 'p.unit', sql<string>`sum(case when o.type = 'sale' then l.total_ht else -l.total_ht end)`.as('amount'), sql<string>`sum(case when o.type = 'sale' then l.quantity else -l.quantity end)`.as('quantity')])
+          .where(sql`o.sold_at::date`, '>=', from).$call((q) => inScope(q, t, 'o.site_id')).groupBy(['p.name', 'p.unit']).execute();
+        for (const r of pos) {
+          const cur = topProducts.find((x) => x.name === r.name && x.unit === r.unit);
+          if (cur) { cur.amount += Number(r.amount); cur.quantity += Number(r.quantity); } else topProducts.push({ name: r.name, unit: r.unit, amount: Number(r.amount), quantity: Number(r.quantity) });
+        }
+        topProducts = topProducts.sort((a, b) => b.amount - a.amount).slice(0, 5).map((r) => ({ ...r, amount: round(r.amount) })).filter((r) => r.amount > 0);
       }
 
       return {

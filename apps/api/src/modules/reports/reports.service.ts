@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 import { inScope, siteScope } from '../../common/sites';
 import { balance } from '../sales/sales.service';
+import { EXPENSE_CATEGORIES } from '../treasury/treasury.service';
 import type { TenantInfo } from '../../common/request-context';
 import { DatabaseService, TenantTrx } from '../../db/database.service';
 
@@ -10,6 +11,11 @@ const round = (n: number) => Math.round(n);
 const shift = (d: string, days: number) => new Date(Date.parse(d) + days * DAY).toISOString().slice(0, 10);
 const span = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY) + 1;
 const today = () => new Date().toISOString().slice(0, 10);
+/** Jour d'une vente de caisse (heure d'Abidjan, UTC). */
+const POS_DAY = sql`(o.sold_at AT TIME ZONE 'Africa/Abidjan')::date`;
+const POS_SIGN = sql`case when o.type = 'sale' then 1 else -1 end`;
+/** Sorties de caisse saisies en session : dépenses quand leur catégorie en est une. */
+const POS_EXPENSES = EXPENSE_CATEGORIES.filter((c) => c !== 'owner_withdrawal');
 const monthEnd = (period: string) => new Date(Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0)).toISOString().slice(0, 10);
 
 /** Totaux d'une période ; le résultat est un résultat de gestion, avant impôt sur les bénéfices. */
@@ -334,14 +340,32 @@ export class ReportsService {
           sql<string>`sum(case when type = 'invoice' then greatest(0, total_ttc - paid_amount - credited_amount + refunded_amount) else 0 end)`.as('unpaid'),
           sql<string>`count(*) filter (where type = 'invoice')`.as('n')])
         .groupBy(['site_id', 'day']), t, 'site_id').execute();
+      // Tickets de caisse : réglés sur-le-champ (rien de non encaissé), retours déduits.
+      for (const p of await inScope(trx.selectFrom('pos_order as o').where(POS_DAY, '>=', from).where(POS_DAY, '<=', to)
+        .select(['o.site_id', sql<string>`to_char(${POS_DAY}, 'YYYY-MM-DD')`.as('day'), sql<string>`sum(${POS_SIGN} * o.total_ttc)`.as('ttc'), sql<string>`sum(${POS_SIGN} * o.total_ht)`.as('ht'),
+          sql<string>`count(*) filter (where o.type = 'sale')`.as('n')]).groupBy(['o.site_id', 'day']), t, 'o.site_id').execute()) {
+        const cur = sales.find((r) => r.site_id === p.site_id && r.day === p.day);
+        if (cur) { cur.ttc = String(Number(cur.ttc) + Number(p.ttc)); cur.ht = String(Number(cur.ht) + Number(p.ht)); cur.n = String(Number(cur.n) + Number(p.n)); }
+        else sales.push({ site_id: p.site_id, day: p.day, ttc: p.ttc, ht: p.ht, unpaid: '0', n: p.n });
+      }
       const cogs = await inScope(trx.selectFrom('stock_movement as m')
         .innerJoin('sales_document as d', (j) => j.onRef('d.id', '=', 'm.source_id').onRef('d.company_id', '=', 'm.company_id'))
         .where('m.date', '>=', from).where('m.date', '<=', to)
         .select(['d.site_id', sql<string>`to_char(m.date, 'YYYY-MM-DD')`.as('day'), sql<string>`sum(case when m.direction = 'out' then m.value else -m.value end)`.as('v')])
         .groupBy(['d.site_id', 'day']), t, 'd.site_id').execute();
+      // Coût des ventes de caisse : sorties de stock passées à la clôture de la session.
+      for (const c of await inScope(trx.selectFrom('stock_movement as m')
+        .innerJoin('pos_session as x', (j) => j.onRef('x.id', '=', 'm.source_id').onRef('x.company_id', '=', 'm.company_id'))
+        .where('m.date', '>=', from).where('m.date', '<=', to)
+        .select(['x.site_id', sql<string>`to_char(m.date, 'YYYY-MM-DD')`.as('day'), sql<string>`sum(case when m.direction = 'out' then m.value else -m.value end)`.as('v')])
+        .groupBy(['x.site_id', 'day']), t, 'x.site_id').execute()) {
+        const cur = cogs.find((r) => r.site_id === c.site_id && r.day === c.day);
+        if (cur) cur.v = String(Number(cur.v) + Number(c.v)); else cogs.push(c);
+      }
       const expenses = await inScope(trx.selectFrom('treasury_movement as m')
         .innerJoin('treasury_account as a', (j) => j.onRef('a.id', '=', 'm.account_id').onRef('a.company_id', '=', 'm.company_id'))
-        .where('a.kind', '=', 'cash').where('m.source_type', '=', 'expense').where('m.category', '<>', 'owner_withdrawal')
+        .where('a.kind', '=', 'cash').where((eb) => eb.or([eb.and([eb('m.source_type', '=', 'expense'), eb('m.category', '<>', 'owner_withdrawal')]),
+          eb.and([eb('m.source_type', '=', 'pos_session'), eb('m.category', 'in', POS_EXPENSES)])]))
         .where('m.status', '=', 'posted').where('m.reversed_by', 'is', null).where('m.reversal_of', 'is', null)
         .where('m.date', '>=', from).where('m.date', '<=', to)
         .select(['a.site_id', sql<string>`to_char(m.date, 'YYYY-MM-DD')`.as('day'), sql<string>`sum(m.amount)`.as('v'), sql<string>`count(*)`.as('n'),
@@ -351,7 +375,7 @@ export class ReportsService {
       // Espèces reçues des clients sur les caisses du site (encaissements moins remboursements), contre-passations exclues.
       const cashIn = await inScope(trx.selectFrom('treasury_movement as m')
         .innerJoin('treasury_account as a', (j) => j.onRef('a.id', '=', 'm.account_id').onRef('a.company_id', '=', 'm.company_id'))
-        .where('a.kind', '=', 'cash').where('m.source_type', 'in', ['sales_payment', 'sales_refund'])
+        .where('a.kind', '=', 'cash').where((eb) => eb.or([eb('m.source_type', 'in', ['sales_payment', 'sales_refund']), eb('m.category', '=', 'pos_sales')]))
         .where('m.status', '=', 'posted').where('m.reversed_by', 'is', null).where('m.reversal_of', 'is', null)
         .where('m.date', '>=', from).where('m.date', '<=', to)
         .select(['a.site_id', sql<string>`to_char(m.date, 'YYYY-MM-DD')`.as('day'), sql<string>`sum(case when m.direction = 'in' then m.amount else -m.amount end)`.as('v')])
@@ -402,12 +426,20 @@ export class ReportsService {
       .select([sql<string>`coalesce(sum(case when type = 'invoice' then total_ttc else -total_ttc end), 0)`.as('ttc'),
         sql<string>`coalesce(sum(case when type = 'invoice' then total_ht else -total_ht end), 0)`.as('ht'),
         sql<string>`count(*) filter (where type = 'invoice')`.as('n')]), t, 'site_id').executeTakeFirstOrThrow();
+    const pos = await inScope(trx.selectFrom('pos_order as o').where(POS_DAY, '>=', from).where(POS_DAY, '<=', to)
+      .select([sql<string>`coalesce(sum(${POS_SIGN} * o.total_ttc), 0)`.as('ttc'), sql<string>`coalesce(sum(${POS_SIGN} * o.total_ht), 0)`.as('ht'), sql<string>`count(*) filter (where o.type = 'sale')`.as('n')]), t, 'o.site_id').executeTakeFirstOrThrow();
+    sales.ttc = String(Number(sales.ttc) + Number(pos.ttc)); sales.ht = String(Number(sales.ht) + Number(pos.ht)); sales.n = String(Number(sales.n) + Number(pos.n));
 
-    // Coût des marchandises vendues : mouvements de stock provoqués par une facture ou un avoir de vente.
+    // Coût des marchandises vendues : mouvements de stock provoqués par une facture, un avoir ou la clôture d'une session de caisse.
     const cogs = await inScope(trx.selectFrom('stock_movement as m')
       .innerJoin('sales_document as d', (j) => j.onRef('d.id', '=', 'm.source_id').onRef('d.company_id', '=', 'm.company_id'))
       .where('m.date', '>=', from).where('m.date', '<=', to)
       .select(sql<string>`coalesce(sum(case when m.direction = 'out' then m.value else -m.value end), 0)`.as('v')), t, 'd.site_id').executeTakeFirstOrThrow();
+    const posCogs = await inScope(trx.selectFrom('stock_movement as m')
+      .innerJoin('pos_session as x', (j) => j.onRef('x.id', '=', 'm.source_id').onRef('x.company_id', '=', 'm.company_id'))
+      .where('m.date', '>=', from).where('m.date', '<=', to)
+      .select(sql<string>`coalesce(sum(case when m.direction = 'out' then m.value else -m.value end), 0)`.as('v')), t, 'x.site_id').executeTakeFirstOrThrow();
+    cogs.v = String(Number(cogs.v) + Number(posCogs.v));
 
     const expenses = new Map<string, number>();
     const add = (key: string, v: number) => { if (Math.round(v)) expenses.set(key, (expenses.get(key) ?? 0) + v); };
@@ -416,7 +448,7 @@ export class ReportsService {
     const moves = await inScope(trx.selectFrom('treasury_movement as m')
       .innerJoin('treasury_account as a', (j) => j.onRef('a.id', '=', 'm.account_id').onRef('a.company_id', '=', 'm.company_id'))
       .where('m.date', '>=', from).where('m.date', '<=', to).where('m.status', '=', 'posted').where('m.reversed_by', 'is', null).where('m.reversal_of', 'is', null)
-      .where('m.source_type', 'in', ['expense', 'income', 'cash_count'])
+      .where('m.source_type', 'in', ['expense', 'income', 'cash_count', 'pos_session'])
       .select(['m.source_type', 'm.category', sql<string>`sum(case when m.direction = 'out' then m.amount else -m.amount end)`.as('out')])
       .groupBy(['m.source_type', 'm.category']), t, 'a.site_id').execute();
     let otherIncome = 0;
@@ -424,6 +456,9 @@ export class ReportsService {
       const out = Number(m.out);
       if (m.source_type === 'expense' && m.category !== 'owner_withdrawal') add(m.category, out);
       else if (m.source_type === 'income' && m.category === 'other_income') otherIncome -= out;
+      // Mouvements de caisse saisis en session (les encaissements de ventes et les apports/dépôts n'en sont pas).
+      else if (m.source_type === 'pos_session' && POS_EXPENSES.includes(m.category)) add(m.category, out);
+      else if (m.source_type === 'pos_session' && m.category === 'other_income') otherIncome -= out;
       else if (m.source_type === 'cash_count') add('cash_difference', out);
     }
 
@@ -468,6 +503,9 @@ export class ReportsService {
       .where('issue_date', '>=', from).where('issue_date', '<=', to)
       .select([key.as('k'), sql<string>`sum(case when type = 'invoice' then total_ttc else -total_ttc end)`.as('ttc')]).groupBy('k'), t, 'site_id').execute();
     const by = new Map(rows.map((r) => [r.k, round(Number(r.ttc))]));
+    const posKey = unit === 'day' ? sql<string>`to_char(${POS_DAY}, 'YYYY-MM-DD')` : sql<string>`to_char(${POS_DAY}, 'YYYY-MM')`;
+    for (const r of await inScope(trx.selectFrom('pos_order as o').where(POS_DAY, '>=', from).where(POS_DAY, '<=', to)
+      .select([posKey.as('k'), sql<string>`sum(${POS_SIGN} * o.total_ttc)`.as('ttc')]).groupBy('k'), t, 'o.site_id').execute()) by.set(r.k, (by.get(r.k) ?? 0) + round(Number(r.ttc)));
     const keys: string[] = [];
     if (unit === 'day') for (let d = from; d <= to; d = shift(d, 1)) keys.push(d);
     else for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = shift(`${m}-28`, 7).slice(0, 7)) keys.push(m);
@@ -479,7 +517,13 @@ export class ReportsService {
     const rows = await inScope(trx.selectFrom('sales_payment as p').innerJoin('sales_document as d', (j) => j.onRef('d.id', '=', 'p.document_id').onRef('d.company_id', '=', 'p.company_id'))
       .where('p.paid_on', '>=', from).where('p.paid_on', '<=', to)
       .select(['p.method', sql<string>`sum(p.amount)`.as('amount')]).groupBy('p.method'), t, 'd.site_id').execute();
-    return rows.map((r) => ({ method: r.method, amount: round(Number(r.amount)) })).filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount);
+    const by = new Map<string, number>(rows.map((r) => [r.method, Number(r.amount)]));
+    // Caisse : espèces, carte, mobile money et virement nets des remboursements de retours.
+    for (const r of await inScope(trx.selectFrom('pos_payment as p').innerJoin('pos_order as o', (j) => j.onRef('o.id', '=', 'p.order_id').onRef('o.company_id', '=', 'p.company_id'))
+      .innerJoin('payment_method as m', (j) => j.onRef('m.id', '=', 'p.payment_method_id').onRef('m.company_id', '=', 'p.company_id'))
+      .where(POS_DAY, '>=', from).where(POS_DAY, '<=', to)
+      .select(['m.type', sql<string>`sum(${POS_SIGN} * p.amount)`.as('amount')]).groupBy('m.type'), t, 'o.site_id').execute()) by.set(r.type, (by.get(r.type) ?? 0) + Number(r.amount));
+    return [...by].map(([method, amount]) => ({ method, amount: round(amount) })).filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount);
   }
 
   /** Articles les plus vendus (hors taxes, avoirs déduits), avec leur marge quand le coût est connu. */
@@ -490,7 +534,15 @@ export class ReportsService {
       .innerJoin('product as p', (j) => j.onRef('p.id', '=', 'l.product_id').onRef('p.company_id', '=', 'l.company_id'))
       .where('d.type', 'in', ['invoice', 'credit_note']).where('d.status', 'not in', ['draft', 'cancelled']).where('d.issue_date', '>=', from).where('d.issue_date', '<=', to)
       .select(['p.id', 'p.name', 'p.unit', sql<string>`sum(${sign} * l.total_ht)`.as('ht'), sql<string>`sum(${sign} * l.quantity * l.unit_factor)`.as('qty')])
-      .groupBy(['p.id', 'p.name', 'p.unit']).orderBy('ht', 'desc').limit(8), t, 'd.site_id').execute();
-    return rows.map((r) => ({ name: r.name, unit: r.unit, salesHt: round(Number(r.ht)), quantity: Number(r.qty) })).filter((r) => r.salesHt > 0);
+      .groupBy(['p.id', 'p.name', 'p.unit']), t, 'd.site_id').execute();
+    const pos = await inScope(trx.selectFrom('pos_order_line as l')
+      .innerJoin('pos_order as o', (j) => j.onRef('o.id', '=', 'l.order_id').onRef('o.company_id', '=', 'l.company_id'))
+      .innerJoin('product as p', (j) => j.onRef('p.id', '=', 'l.product_id').onRef('p.company_id', '=', 'l.company_id'))
+      .where(POS_DAY, '>=', from).where(POS_DAY, '<=', to)
+      .select(['p.id', 'p.name', 'p.unit', sql<string>`sum(${POS_SIGN} * l.total_ht)`.as('ht'), sql<string>`sum(${POS_SIGN} * l.quantity)`.as('qty')])
+      .groupBy(['p.id', 'p.name', 'p.unit']), t, 'o.site_id').execute();
+    const by = new Map<string, { name: string; unit: string; ht: number; qty: number }>();
+    for (const r of [...rows, ...pos]) { const cur = by.get(r.id) ?? { name: r.name, unit: r.unit, ht: 0, qty: 0 }; cur.ht += Number(r.ht); cur.qty += Number(r.qty); by.set(r.id, cur); }
+    return [...by.values()].sort((a, b) => b.ht - a.ht).slice(0, 8).map((r) => ({ name: r.name, unit: r.unit, salesHt: round(r.ht), quantity: r.qty })).filter((r) => r.salesHt > 0);
   }
 }
