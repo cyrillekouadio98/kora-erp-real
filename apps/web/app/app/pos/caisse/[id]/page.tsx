@@ -2,117 +2,260 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { money } from '@/lib/format';
+import { isOffline, kitGet, kitSave, newUuid, queueAdd, queueAll, QueuedOrder, registerPosWorker, syncQueue } from '@/lib/pos-offline';
 import { useSession } from '@/components/session';
-import { lineTotals, PosTicket, POS_METHODS, ttc } from '@/components/pos';
+import { CASH_IN, CASH_OUT, lineAmounts, PosTicket, qty as fmtQty, ticketText, ZReport } from '@/components/pos';
 import { Alert, Field, useAction } from '@/components/ui';
 
-interface CartLine { key: string; productId: string | null; description: string; unit: string; unitPrice: number; vatRate: number; quantity: number; stock: number | null }
+interface CartLine { key: string; productId: string; name: string; unit: string; listPrice: number; unitPrice: number; vatRate: number; quantity: number; discountPct: number; discountAmount: number; stock: number | null }
+type PadMode = 'qty' | 'price' | 'disc';
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const num = (v: string) => Number(String(v).replace(/\s/g, '').replace(',', '.')) || 0;
+const seqOf = (number: string) => Number(number.split('-').pop()) || 0;
+const ALL = '__all__';
+/** Erreur affichée telle quelle (une erreur réseau, elle, s'affiche comme une coupure de connexion). */
+const fail = (message: string) => new ApiError(400, 'pos', message);
 
-/** Écran de caisse : scan ou recherche, panier, encaissement, ticket. */
+/** Écran de caisse : grille par catégorie, scan ou recherche, panier avec clavier numérique, encaissement, ticket. */
 export default function PosScreen() {
   const { id } = useParams<{ id: string }>();
   const { can, ctx, me } = useSession();
-  const [register, setRegister] = useState<any>(null);
+  const [kit, setKit] = useState<any>(null);          // { session, config, methods, company, site } ; false : caisse introuvable
+  const [config, setConfig] = useState<any>(null);
   const [catalog, setCatalog] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
+  const [online, setOnline] = useState(true);
+  const [queue, setQueue] = useState<QueuedOrder[]>([]);
   const [contactId, setContactId] = useState('');
   const [q, setQ] = useState('');
+  const [cat, setCat] = useState(ALL);
   const [cart, setCart] = useState<CartLine[]>([]);
-  const [pay, setPay] = useState<{ cash: string; mobile: string; mobileRef: string; card: string } | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [pad, setPad] = useState<{ mode: PadMode; buf: string }>({ mode: 'qty', buf: '' });
+  const [pay, setPay] = useState<Record<string, string> | null>(null);
+  const [refs, setRefs] = useState<Record<string, string>>({});
+  const [approval, setApproval] = useState<{ managers: any[]; userId: string; pin: string } | null>(null);
   const [ticket, setTicket] = useState<any>(null);
-  const [closing, setClosing] = useState<any>(null);
-  const [closed, setClosed] = useState<any>(null);
+  const [share, setShare] = useState<{ url?: string; email: string; phone: string; sent?: boolean }>({ email: '', phone: '' });
+  const [modal, setModal] = useState<null | 'count' | 'move' | 'report' | 'scan' | 'queue'>(null);
+  const [form, setForm] = useState<any>({});
+  const [report, setReport] = useState<any>(null);
   const [opening, setOpening] = useState('');
   const [notice, setNotice] = useState('');
   const search = useRef<HTMLInputElement>(null);
-  const { busy, error, run } = useAction();
-  const withCard = !!ctx?.entitlements.modules.includes('bank');
+  const lastSeq = useRef(0);
+  const { busy, error, setError, run } = useAction();
 
-  const loadRegister = useCallback(async () => {
-    const rows = await api<any[]>('/company/pos/registers');
-    setRegister(rows.find((r) => r.id === id) ?? false);
+  // ------------------------------------------------------------------ chargement (réseau, sinon dernier état gardé)
+  const load = useCallback(async () => {
+    try {
+      const c = await api<any>(`/company/pos/configs/${id}`);
+      const list = await api<any[]>('/company/pos/configs');
+      const session = list.find((r) => r.id === id)?.session ?? null;
+      setConfig(c); setOnline(true);
+      if (!session) { setKit({ session: null, config: c, methods: [] }); return; }
+      const [k, cat, cus] = await Promise.all([api<any>(`/company/pos/sessions/${session.id}`), api<any[]>(`/company/pos/configs/${id}/catalog`),
+        api<any[]>('/company/contacts?kind=customer').catch(() => [])]);
+      const saved = await kitGet(id);
+      lastSeq.current = Math.max(k.config.lastTicketSeq, saved && saved.kit.session?.id === k.session.id ? saved.lastSeq : 0);
+      setKit(k); setCatalog(cat); setCustomers(cus);
+      await kitSave({ configId: id, kit: k, catalog: cat, customers: cus, lastSeq: lastSeq.current, savedAt: new Date().toISOString() });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) { setKit(false); return; }
+      if (!isOffline(e)) throw e;
+      const saved = await kitGet(id);
+      setOnline(false);
+      if (!saved) throw fail('Pas de réseau, et cette caisse n’a encore jamais été ouverte sur cet appareil.');
+      lastSeq.current = saved.lastSeq;
+      setKit(saved.kit); setConfig(saved.kit.config); setCatalog(saved.catalog); setCustomers(saved.customers);
+    }
   }, [id]);
-  const loadCatalog = useCallback(() => api<any[]>(`/company/pos/registers/${id}/catalog`).then(setCatalog), [id]);
+  const refreshQueue = useCallback(async () => setQueue(await queueAll()), []);
+  useEffect(() => { registerPosWorker(); run(load); refreshQueue(); }, [load]); // eslint-disable-line
+
+  // Retour du réseau : la file d'attente part d'elle-même (et toutes les 30 s tant qu'il en reste).
+  const sync = useCallback(async () => {
+    if (!(await queueAll()).length) return;
+    try { const r = await syncQueue(); setOnline(true); if (r.sent) setNotice(`${r.sent} vente${r.sent > 1 ? 's' : ''} hors ligne envoyée${r.sent > 1 ? 's' : ''}.`); }
+    catch (e) { if (isOffline(e)) setOnline(false); }
+    await refreshQueue();
+  }, [refreshQueue]);
   useEffect(() => {
-    run(async () => { await loadRegister(); await loadCatalog(); });
-    api<any[]>('/company/contacts?kind=customer').then((c) => setCustomers(c.filter((x) => x.name !== 'Client comptoir')), () => {});
-  }, [loadRegister, loadCatalog]); // eslint-disable-line
-  // Une fenêtre ouverte garde le focus : la douchette tape vite, le retour au champ de scan ne doit pas le lui voler.
+    const up = () => { setOnline(true); sync(); };
+    const down = () => setOnline(false);
+    window.addEventListener('online', up); window.addEventListener('offline', down);
+    const h = setInterval(sync, 30_000);
+    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); clearInterval(h); };
+  }, [sync]);
+
+  // Le champ de scan garde la main quand aucune fenêtre n'est ouverte (la douchette tape vite).
   const modalOpen = useRef(false);
-  modalOpen.current = !!(pay || ticket || closing);
+  modalOpen.current = !!(pay || ticket || modal || approval);
   const focus = () => { setTimeout(() => { if (!modalOpen.current) search.current?.focus(); }, 30); };
-  // Le champ de scan reprend la main dès qu'aucune fenêtre (encaissement, ticket, clôture) n'est ouverte.
-  useEffect(() => { if (!pay && !ticket && !closing) focus(); }, [register, !!pay, !!ticket, !!closing]); // eslint-disable-line
+  useEffect(() => { if (!modalOpen.current) focus(); }, [kit, !!pay, !!ticket, modal, !!approval]); // eslint-disable-line
 
-  const session = register?.session;
-  const mine = session && session.openedById === me.user.id;
-  const totals = useMemo(() => cart.reduce((a, l) => { const x = lineTotals(l); return { ht: a.ht + x.ht, vat: a.vat + x.vat, ttc: a.ttc + x.ttc, items: a.items + l.quantity }; }, { ht: 0, vat: 0, ttc: 0, items: 0 }), [cart]);
+  const session = kit?.session;
+  const cap = config?.maxDiscountPct ?? 0;
+  const methods: any[] = kit?.methods ?? [];
+  const cashMethod = methods.find((m) => m.type === 'cash');
+  const amounts = (l: CartLine) => lineAmounts(l);
+  const totals = useMemo(() => cart.reduce((a, l) => { const x = amounts(l); return { ttc: a.ttc + x.ttc, ht: a.ht + x.ht, vat: a.vat + x.vat, discount: a.discount + x.discount, items: a.items + l.quantity }; },
+    { ttc: 0, ht: 0, vat: 0, discount: 0, items: 0 }), [cart]); // eslint-disable-line
+  const needsApproval = cart.some((l) => amounts(l).reductionPct > cap + 1e-9);
 
+  // ------------------------------------------------------------------ panier
   const add = (p: any, quantity = 1) => {
     setNotice('');
     setCart((c) => {
-      const i = c.findIndex((l) => l.productId === p.id);
-      if (i >= 0) return c.map((l, j) => (j === i ? { ...l, quantity: Math.round((l.quantity + quantity) * 1000) / 1000 } : l));
-      return [...c, { key: `${p.id}-${Date.now()}`, productId: p.id, description: p.name, unit: p.unit, unitPrice: p.salePrice, vatRate: p.vatRate, quantity, stock: p.stock }];
+      const i = c.findIndex((l) => l.productId === p.id && l.unitPrice === p.price && !l.discountPct && !l.discountAmount);
+      if (i >= 0) { setSelected(c[i].key); return c.map((l, j) => (j === i ? { ...l, quantity: Math.round((l.quantity + quantity) * 1000) / 1000 } : l)); }
+      const key = `${p.id}-${Date.now()}`;
+      setSelected(key);
+      return [...c, { key, productId: p.id, name: p.name, unit: p.unit, listPrice: p.price, unitPrice: p.price, vatRate: p.vatRate, quantity, discountPct: 0, discountAmount: 0, stock: p.stock }];
     });
+    setPad((x) => ({ ...x, buf: '' }));
     setQ(''); focus();
   };
-  const setQty = (key: string, quantity: number) => setCart((c) => (quantity <= 0 ? c.filter((l) => l.key !== key) : c.map((l) => (l.key === key ? { ...l, quantity } : l))));
+  const patch = (key: string, v: Partial<CartLine>) => setCart((c) => c.map((l) => (l.key === key ? { ...l, ...v } : l)));
+  const remove = (key: string) => { setCart((c) => c.filter((l) => l.key !== key)); if (selected === key) setSelected(null); };
+
+  // Clavier numérique : la valeur tapée remplace la quantité, le prix ou la remise (%) de la ligne choisie.
+  const line = cart.find((l) => l.key === selected);
+  const press = (k: string) => {
+    if (!line) return;
+    let buf = pad.buf;
+    if (k === 'C') buf = '';
+    else if (k === '⌫') buf = buf.slice(0, -1);
+    else if (k === ',' ) buf = buf.includes(',') ? buf : `${buf || '0'},`;
+    else buf = `${buf}${k}`.replace(/^0+(?=\d)/, '');
+    setPad({ ...pad, buf });
+    const v = num(buf);
+    if (pad.mode === 'qty') { if (v > 0) patch(line.key, { quantity: Math.round(v * 1000) / 1000 }); }
+    else if (pad.mode === 'price') patch(line.key, { unitPrice: Math.round(v), discountPct: 0, discountAmount: 0 });
+    else patch(line.key, { discountPct: Math.min(100, v), discountAmount: 0 });
+  };
+  const padValue = !line ? '' : pad.buf || (pad.mode === 'qty' ? fmtQty(line.quantity) : pad.mode === 'price' ? String(line.unitPrice) : String(line.discountPct));
 
   // Recherche : « 3*6151100000017 » multiplie la quantité ; un code-barres ou un code exact ajoute directement.
   const parsed = useMemo(() => { const m = q.trim().match(/^(\d+(?:[.,]\d+)?)\s*[*x×]\s*(.+)$/i); return m ? { qty: num(m[1]), text: m[2].trim() } : { qty: 1, text: q.trim() }; }, [q]);
+  const categories = useMemo(() => [...new Set(catalog.map((p) => p.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')), [catalog]);
   const matches = useMemo(() => {
     const t = norm(parsed.text);
-    if (!t) return catalog.slice(0, 60);
-    return catalog.filter((p) => norm(p.name).includes(t) || norm(p.code).includes(t) || (p.barcode && p.barcode.includes(parsed.text))).slice(0, 60);
-  }, [catalog, parsed]);
+    const base = t ? catalog : cat === ALL ? catalog : catalog.filter((p) => (cat ? p.category === cat : !p.category));
+    return (t ? base.filter((p) => norm(p.name).includes(t) || norm(p.code).includes(t) || (p.barcode && p.barcode.includes(parsed.text))) : base).slice(0, 120);
+  }, [catalog, parsed, cat]);
+  const scanned = (code: string, quantity = 1) => {
+    const exact = catalog.find((p) => p.barcode === code || p.code.toLowerCase() === code.toLowerCase());
+    if (exact) { add(exact, quantity); return true; }
+    setNotice(`Aucun article pour le code « ${code} ».`);
+    return false;
+  };
   const onEnter = () => {
     if (!parsed.text) { if (cart.length) startPay(); return; }
-    const exact = catalog.find((p) => p.barcode === parsed.text || p.code.toLowerCase() === parsed.text.toLowerCase());
-    if (exact) return add(exact, parsed.qty);
+    if (scanned(parsed.text, parsed.qty)) return;
     if (matches.length === 1) return add(matches[0], parsed.qty);
     setNotice(matches.length ? `${matches.length} articles correspondent : touchez celui à vendre.` : `Aucun article pour « ${parsed.text} ».`);
   };
 
-  const startPay = () => { if (cart.length) setPay({ cash: '', mobile: '', mobileRef: '', card: '' }); };
-  const cash = pay ? num(pay.cash) : 0, mobile = pay ? num(pay.mobile) : 0, card = pay ? num(pay.card) : 0;
-  const received = cash + mobile + card;
-  const change = Math.max(0, received - totals.ttc);
-  const missing = Math.max(0, totals.ttc - received);
-  const nonCashOver = mobile + card > totals.ttc;
+  // ------------------------------------------------------------------ encaissement
+  const startPay = () => { if (cart.length && session?.status === 'open') { setError(''); setPay(Object.fromEntries(methods.map((m) => [m.id, '']))); setRefs({}); } };
+  const paid = pay ? methods.map((m) => ({ m, v: num(pay[m.id] ?? '') })) : [];
+  const cashIn = paid.filter((x) => x.m.type === 'cash').reduce((a, x) => a + x.v, 0);
+  const otherIn = paid.filter((x) => x.m.type !== 'cash').reduce((a, x) => a + x.v, 0);
+  const missing = Math.max(0, totals.ttc - cashIn - otherIn);
+  const change = Math.max(0, cashIn + otherIn - totals.ttc);
+  const nonCashOver = otherIn > totals.ttc;
   const notes = useMemo(() => {
     const t = totals.ttc, out = new Set<number>();
     for (const step of [500, 1000, 2000, 5000, 10000]) { const v = Math.ceil(t / step) * step; if (v > t) out.add(v); }
     return [...out].sort((a, b) => a - b).slice(0, 4);
   }, [totals.ttc]);
+  const rest = (methodId: string) => {
+    const others = paid.filter((x) => x.m.id !== methodId).reduce((a, x) => a + x.v, 0);
+    setPay({ ...pay!, [methodId]: String(Math.max(0, totals.ttc - others)) });
+  };
 
-  const sell = () => run(async () => {
-    const payments = [
-      ...(cash > 0 ? [{ method: 'cash', amount: cash }] : []),
-      ...(mobile > 0 ? [{ method: 'mobile_money', amount: mobile, reference: pay!.mobileRef || null }] : []),
-      ...(card > 0 ? [{ method: 'card', amount: card }] : []),
-      ...(totals.ttc === 0 ? [{ method: 'cash', amount: 0 }] : []),
-    ];
-    const t = await api(`/company/pos/sessions/${session.id}/tickets`, { body: {
-      contactId: contactId || null, payments,
-      lines: cart.map((l) => ({ productId: l.productId, description: l.description, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, vatRate: l.vatRate })),
-    } });
-    setTicket(t); setPay(null); setCart([]); setContactId('');
-    loadCatalog(); loadRegister();
-  });
-  const next = () => { setTicket(null); focus(); };
-
-  const openSession = () => run(async () => { await api(`/company/pos/registers/${id}/open`, { body: { openingFloat: num(opening) } }); await loadRegister(); });
-  const close = () => run(async () => {
-    const r = await api(`/company/pos/sessions/${session.id}/close`, { body: { countedCash: num(closing.counted), note: closing.note || null } });
-    setClosed({ ...r, sessionId: session.id }); setClosing(null); await loadRegister();
+  const buildOrder = (appr?: { userId: string; pin: string } | null) => ({
+    clientUuid: newUuid(), seq: lastSeq.current + 1, soldAt: new Date().toISOString(), contactId: contactId || null,
+    lines: cart.map((l) => ({ productId: l.productId, quantity: l.quantity, unitPrice: l.unitPrice, ...(l.discountPct ? { discountPct: l.discountPct } : {}), ...(l.discountAmount ? { discountAmount: l.discountAmount } : {}) })),
+    payments: paid.filter((x) => x.v > 0).map((x) => ({ methodId: x.m.id, amount: Math.round(x.v), ...(refs[x.m.id] ? { reference: refs[x.m.id] } : {}) })),
+    ...(appr ? { approval: appr } : {}),
   });
 
-  // Raccourcis : Entrée encaisse un panier quand la recherche est vide, Échap vide la recherche, F9 encaisse.
+  /** Ticket affiché pour une vente gardée hors ligne (le serveur le recalculera à l'identique). */
+  const localTicket = (o: any) => {
+    const lines = cart.map((l) => { const a = amounts(l); return { description: l.name, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice, discountAmount: a.discount, vatRate: l.vatRate, totalHt: a.ht, totalVat: a.vat, totalTtc: a.ttc }; });
+    const vat = new Map<number, { rate: number; ht: number; vat: number }>();
+    for (const l of lines) { const v = vat.get(l.vatRate) ?? { rate: l.vatRate, ht: 0, vat: 0 }; v.ht += l.totalHt; v.vat += l.totalVat; vat.set(l.vatRate, v); }
+    let toKeep = cashIn - change;
+    const payments = paid.filter((x) => x.v > 0).map((x) => {
+      if (x.m.type !== 'cash') return { method: x.m.name, amount: x.v, tendered: null, reference: refs[x.m.id] ?? null };
+      const keep = Math.min(x.v, toKeep); toKeep -= keep; return { method: x.m.name, amount: keep, tendered: x.v, reference: null };
+    });
+    return { number: `${config.ticketPrefix}-${String(o.seq).padStart(6, '0')}`, type: 'sale', soldAt: o.soldAt, offline: true, company: kit.company, siteName: kit.site?.name, siteAddress: kit.site?.address,
+      sitePhone: kit.site?.phone, configName: config.name, sessionNumber: session.number, cashier: me.user.fullName, customer: customers.find((c) => c.id === contactId)?.name ?? null,
+      receiptHeader: config.receiptHeader, receiptFooter: config.receiptFooter, lines, vat: [...vat.values()], totalHt: totals.ht, totalVat: totals.vat, totalTtc: totals.ttc, totalDiscount: totals.discount, change, payments };
+  };
+
+  const done = (t: any) => {
+    lastSeq.current = Math.max(lastSeq.current + 1, seqOf(t.number));
+    kitGet(id).then((k) => k && kitSave({ ...k, lastSeq: lastSeq.current }));
+    setTicket(t); setShare({ email: t.customerEmail ?? '', phone: t.customerPhone ?? '' }); setPay(null); setApproval(null); setCart([]); setSelected(null); setContactId('');
+    if (config?.autoPrint) setTimeout(() => window.print(), 300);
+  };
+
+  const sell = (appr?: { userId: string; pin: string } | null) => run(async () => {
+    if (needsApproval && !appr) {
+      if (!online) throw fail(`Remise au-delà de ${cap} % : la validation par un responsable demande le réseau. Réduisez la remise ou attendez le retour du réseau.`);
+      const managers = await api<any[]>('/company/pos/managers');
+      if (!managers.length) throw fail(`Remise au-delà de ${cap} % : aucun responsable n'a défini son code (Point de vente → Caisses → Mon code responsable).`);
+      setApproval({ managers, userId: managers[0].id, pin: '' });
+      return;
+    }
+    const o = buildOrder(appr);
+    try {
+      const t = await api<any>(`/company/pos/sessions/${session.id}/orders`, { body: o });
+      done(t);
+      api<any[]>(`/company/pos/configs/${id}/catalog`).then(setCatalog, () => {});
+    } catch (e) {
+      if (!isOffline(e)) throw e;
+      // Réseau coupé : la vente est gardée sur l'appareil et partira au retour du réseau.
+      const tk = localTicket(o);
+      await queueAdd({ clientUuid: o.clientUuid, sessionId: session.id, configId: id, order: o, ticket: tk, createdAt: o.soldAt });
+      setOnline(false); await refreshQueue();
+      setCatalog((c) => c.map((p) => { const l = cart.filter((x) => x.productId === p.id).reduce((a, x) => a + x.quantity, 0); return l && p.stock != null ? { ...p, stock: p.stock - l } : p; }));
+      done(tk);
+    }
+  });
+  const next = () => { setTicket(null); setShare({ email: '', phone: '' }); focus(); };
+
+  const loadShare = () => run(async () => { if (ticket?.id && !share.url) { const r = await api<any>(`/company/pos/orders/${ticket.id}/share`); setShare((s) => ({ ...s, url: r.url })); } });
+  const sendMail = () => run(async () => { await api(`/company/pos/orders/${ticket.id}/send`, { body: { email: share.email } }); setShare((s) => ({ ...s, sent: true })); });
+  const whatsapp = async () => {
+    let url = share.url;
+    if (ticket?.id && !url) try { url = (await api<any>(`/company/pos/orders/${ticket.id}/share`)).url; setShare((s) => ({ ...s, url })); } catch { /* hors ligne : texte seul */ }
+    const phone = share.phone.replace(/[^\d]/g, '').replace(/^0/, '225');
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(ticketText(ticket, url))}`, '_blank', 'noopener');
+  };
+
+  // ------------------------------------------------------------------ session
+  const openSession = () => run(async () => { await api(`/company/pos/configs/${id}/sessions`, { body: { openingFloat: num(opening) } }); await load(); });
+  const count = () => run(async () => {
+    if (queue.length) { await sync(); if ((await queueAll()).length) throw fail('Des ventes hors ligne ne sont pas encore envoyées : rétablissez le réseau (ou régularisez-les) avant de compter le tiroir.'); }
+    await api(`/company/pos/sessions/${session.id}/count`, { body: { countedCash: num(form.counted), note: form.note || null } });
+    setModal(null); await load();
+  });
+  const reopen = () => run(async () => { await api(`/company/pos/sessions/${session.id}/reopen`, { body: {} }); await load(); });
+  const validate = () => run(async () => { await api(`/company/pos/sessions/${session.id}/close`, { body: {} }); setReport(await api(`/company/pos/sessions/${session.id}/z-report`)); setModal('report'); await load(); });
+  const move = () => run(async () => {
+    await api(`/company/pos/sessions/${session.id}/cash-moves`, { body: { direction: form.direction, category: form.category, amount: num(form.amount), reason: form.reason } });
+    setModal(null); setNotice('Mouvement de caisse enregistré.');
+  });
+  const showReport = () => run(async () => { setReport(await api(`/company/pos/sessions/${session.id}/z-report`)); setModal('report'); });
+
+  // Raccourcis : F9 encaisse, Échap ferme le ticket.
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (e.key === 'F9') { e.preventDefault(); startPay(); }
@@ -121,43 +264,69 @@ export default function PosScreen() {
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
   }); // eslint-disable-line
 
-  if (register === false) return <><h1>Caisse introuvable</h1><p><Link href="/app/pos">Revenir aux caisses</Link></p></>;
-  if (!register) return <p className="muted">Chargement de la caisse…</p>;
+  if (kit === false) return <><h1>Caisse introuvable</h1><p><Link href="/app/pos">Revenir aux caisses</Link></p></>;
+  if (!kit) return <>{error ? <Alert>{error}</Alert> : <p className="muted">Chargement de la caisse…</p>}</>;
+  const mine = session && session.openedById === me.user.id;
+  const canSell = can('pos.sell') && !ctx?.readOnly;
 
   if (!session) return (
     <>
-      <div className="page-head"><h1>{register.name}</h1><Link className="btn" href="/app/pos">Toutes les caisses</Link></div>
-      {closed && <Alert kind={closed.difference === 0 ? 'ok' : 'warn'}>Session clôturée. Espèces attendues {money(closed.expectedCash)}, comptées {money(closed.countedCash)} : {closed.difference === 0 ? 'aucun écart.' : `écart de ${closed.difference > 0 ? '+' : ''}${money(closed.difference)}, inscrit en trésorerie.`}{' '}
-        <Link href={`/app/pos/sessions?id=${closed.sessionId}`}>Voir le rapport Z</Link></Alert>}
+      <div className="page-head"><h1>{config?.name}</h1><Link className="btn" href="/app/pos">Toutes les caisses</Link></div>
       <Alert>{error}</Alert>
-      {can('pos.create') && !ctx?.readOnly ? <form className="card form" style={{ maxWidth: 440 }} onSubmit={(e) => { e.preventDefault(); openSession(); }}>
+      {report && <Alert kind={report.cash.difference === 0 ? 'ok' : 'warn'}>Session {report.session.number} clôturée{report.entryNumber ? `, écriture ${report.entryNumber}` : ''}. Écart de caisse : {money(report.cash.difference ?? 0)}.</Alert>}
+      {canSell ? <form className="card form" style={{ maxWidth: 440 }} onSubmit={(e) => { e.preventDefault(); openSession(); }}>
         <h2 style={{ margin: 0 }}>La caisse est fermée</h2>
-        <Field label="Fond de caisse (FCFA)" type="number" min={0} step="any" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0" />
-        <div><button className="btn primary" disabled={busy}>Ouvrir la caisse</button></div>
+        <Field label="Fond de caisse (espèces dans le tiroir, FCFA)" type="number" min={0} step="1" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0" />
+        <div><button className="btn primary" disabled={busy || !online}>Ouvrir la caisse</button></div>
+        {!online && <p className="small muted" style={{ margin: 0 }}>L’ouverture d’une session demande le réseau.</p>}
       </form> : <p className="muted">La caisse est fermée.</p>}
     </>
   );
 
+  const failed = queue.filter((x) => x.error);
   return (
     <>
+    {(!online || queue.length > 0) && <div className="pos-offline no-print" style={{ marginBottom: 10 }}>
+      <b>{online ? 'Ventes à envoyer' : 'Hors ligne'}</b>
+      <span>{online ? '' : 'Les ventes sont gardées sur cet appareil et partiront au retour du réseau. '}{queue.length ? `${queue.length} vente${queue.length > 1 ? 's' : ''} en attente${failed.length ? `, dont ${failed.length} refusée${failed.length > 1 ? 's' : ''}` : ''}.` : ''}</span>
+      <span style={{ flex: 1 }} />
+      {queue.length > 0 && <button className="btn sm" onClick={() => setModal('queue')}>Détail</button>}
+      {queue.length > 0 && <button className="btn sm" onClick={() => sync()}>Envoyer maintenant</button>}
+    </div>}
     <div className="pos-screen">
       <div className="pos-left">
         <div className="pos-bar">
-          <b>{register.name}</b>
-          <span className="small muted">Session {session.number} · {session.openedBy} · {session.tickets} ticket{session.tickets > 1 ? 's' : ''} · {money(session.total)}</span>
+          <b>{config.name}</b>
+          <span className="small muted">Session {session.number} · {session.openedBy}</span>
           <span style={{ flex: 1 }} />
           <Link className="btn sm" href="/app/pos">Caisses</Link>
-          {(mine || can('pos.validate')) && <button className="btn sm" onClick={() => setClosing({ counted: '', note: '' })}>Clôturer</button>}
+          {online && can('pos.read') && <button className="btn sm" onClick={showReport}>Rapport X</button>}
+          {session.status === 'open' && canSell && (mine || can('pos.session_close')) && online && <>
+            <button className="btn sm" onClick={() => { setForm({ direction: 'out', category: 'transport', amount: '', reason: '' }); setModal('move'); }}>Entrée / sortie</button>
+            <button className="btn sm" onClick={() => { setForm({ counted: '', note: '' }); setModal('count'); }}>Clôturer</button>
+          </>}
         </div>
-        <input ref={search} className="input pos-search" type="search" autoFocus placeholder="Scanner un code-barres ou rechercher un article (3*code pour 3 unités)…"
-          value={q} onChange={(e) => { setQ(e.target.value); setNotice(''); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } }} aria-label="Scanner ou rechercher" />
-        {notice && <div className="small" style={{ color: 'var(--warn, #9a6700)' }}>{notice}</div>}
+        {session.status === 'closing' && <Alert kind="info">Tiroir compté ({money(session.countedCash ?? 0)}) : la vente est arrêtée en attendant la validation de la clôture par un responsable.{' '}
+          {(mine || can('pos.session_close')) && <button className="btn sm" disabled={busy} onClick={reopen}>Reprendre la vente</button>}{' '}
+          {can('pos.session_close') && <button className="btn sm primary" disabled={busy} onClick={validate}>Valider la clôture</button>}</Alert>}
+        <Alert>{!pay && !modal && !approval && error}</Alert>
+        <div className="pos-search-row">
+          <input ref={search} className="input pos-search" type="search" autoFocus placeholder="Scanner un code-barres ou rechercher (3*code pour 3 unités)…"
+            value={q} onChange={(e) => { setQ(e.target.value); setNotice(''); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } }} aria-label="Scanner ou rechercher" />
+          <button type="button" className="btn" onClick={() => setModal('scan')} aria-label="Scanner avec la caméra" title="Scanner avec la caméra">📷</button>
+        </div>
+        {notice && <div className="small" style={{ color: 'var(--warn)' }}>{notice}</div>}
+        {categories.length > 0 && !parsed.text && <div className="pos-cats" role="group" aria-label="Catégories">
+          <button aria-pressed={cat === ALL} onClick={() => setCat(ALL)}>Tout</button>
+          {categories.map((c) => <button key={c} aria-pressed={cat === c} onClick={() => setCat(c)}>{c}</button>)}
+          {catalog.some((p) => !p.category) && <button aria-pressed={cat === ''} onClick={() => setCat('')}>Autres</button>}
+        </div>}
         <div className="pos-grid">
           {matches.map((p) => (
-            <button key={p.id} type="button" className="pos-tile" onClick={() => add(p, parsed.qty)}>
+            <button key={p.id} type="button" className="pos-tile" disabled={session.status !== 'open'} onClick={() => add(p, parsed.qty)}>
               <span className="pos-tile-name">{p.name}</span>
-              <b>{money(ttc(p.salePrice, p.vatRate))}</b>
-              <span className="small muted">{p.stock == null ? (p.kind === 'service' ? 'Service' : '') : <span style={p.stock <= 0 ? { color: 'var(--crit)' } : undefined}>{p.recipe ? (p.stock <= 0 ? 'Ingrédients épuisés' : `${p.stock.toLocaleString('fr-FR')} portion${p.stock > 1 ? 's' : ''}`) : `Stock ${p.stock.toLocaleString('fr-FR')} ${p.unit}`}</span>}</span>
+              <b>{money(p.price)}</b>
+              <span className="small muted">{p.stock == null ? (p.kind === 'service' ? 'Service' : '') : <span style={p.stock <= 0 ? { color: 'var(--crit)' } : undefined}>Stock {p.stock.toLocaleString('fr-FR')} {p.unit}</span>}</span>
             </button>
           ))}
           {!matches.length && <p className="muted">Aucun article. {can('products.create') && <Link href="/app/articles">Créer des articles</Link>}</p>}
@@ -167,96 +336,216 @@ export default function PosScreen() {
       <aside className="pos-cart">
         <div className="pos-cart-head">
           <select className="input" value={contactId} onChange={(e) => setContactId(e.target.value)} aria-label="Client">
-            <option value="">Client comptoir</option>
+            <option value="">Client de passage</option>
             {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          {cart.length > 0 && <button className="btn sm" onClick={() => { setCart([]); focus(); }}>Vider</button>}
+          {cart.length > 0 && <button className="btn sm" onClick={() => { setCart([]); setSelected(null); focus(); }}>Vider</button>}
         </div>
         <div className="pos-lines">
           {!cart.length && <p className="muted" style={{ textAlign: 'center', padding: '24px 8px' }}>Scannez ou touchez un article pour commencer le ticket.</p>}
           {cart.map((l) => {
+            const a = amounts(l);
             const over = l.stock != null && l.quantity > l.stock;
             return (
-              <div key={l.key} className="pos-line">
-                <div className="pos-line-top"><span>{l.description}</span><b>{money(lineTotals(l).ttc)}</b></div>
-                <div className="pos-line-qty">
-                  <button type="button" className="btn sm" onClick={() => setQty(l.key, Math.round((l.quantity - 1) * 1000) / 1000)} aria-label="Retirer une unité">−</button>
-                  <input className="input" type="number" min={0} step="any" value={l.quantity} onChange={(e) => setQty(l.key, num(e.target.value) || 0.001)} aria-label="Quantité" />
-                  <button type="button" className="btn sm" onClick={() => setQty(l.key, l.quantity + 1)} aria-label="Ajouter une unité">+</button>
-                  <span className="small muted">× {money(ttc(l.unitPrice, l.vatRate))}</span>
-                  <button type="button" className="btn sm danger" onClick={() => setQty(l.key, 0)} aria-label="Supprimer la ligne">×</button>
+              <div key={l.key} className={`pos-line${selected === l.key ? ' selected' : ''}`} onClick={() => { setSelected(l.key); setPad({ ...pad, buf: '' }); }}>
+                <div className="pos-line-top"><span>{l.name}</span><b>{money(a.ttc)}</b></div>
+                <div className="row small muted" style={{ justifyContent: 'space-between' }}>
+                  <span>{fmtQty(l.quantity)} {l.unit} × {money(l.unitPrice)}{l.unitPrice !== l.listPrice ? ` (au lieu de ${money(l.listPrice)})` : ''}</span>
+                  <button type="button" className="btn sm danger" onClick={(e) => { e.stopPropagation(); remove(l.key); }} aria-label={`Supprimer ${l.name}`}>×</button>
                 </div>
-                {over && <div className="small" style={{ color: 'var(--crit)' }}>Stock disponible : {l.stock!.toLocaleString('fr-FR')} {l.unit}</div>}
+                {a.discount > 0 && <div className="disc">Remise {l.discountPct ? `${l.discountPct} % ` : ''}: − {money(a.discount)}{a.reductionPct > cap + 1e-9 ? ' · validation responsable' : ''}</div>}
+                {over && <div className="small" style={{ color: 'var(--warn)' }}>Stock disponible : {l.stock!.toLocaleString('fr-FR')} {l.unit} — à régulariser avant la clôture.</div>}
               </div>
             );
           })}
         </div>
+        {line && session.status === 'open' && <div style={{ padding: 10, borderTop: '1px solid var(--line)' }}>
+          <div className="pos-pad">
+            <div className="pos-pad-display"><span className="small muted">{line.name} · {pad.mode === 'qty' ? 'quantité' : pad.mode === 'price' ? 'prix TTC' : 'remise %'}</span><b>{padValue}</b></div>
+            {(['qty', 'price', 'disc'] as PadMode[]).map((m) => <button key={m} type="button" className="mode" aria-pressed={pad.mode === m} onClick={() => setPad({ mode: m, buf: '' })}>{m === 'qty' ? 'Qté' : m === 'price' ? 'Prix' : 'Remise %'}</button>)}
+            <button type="button" className="mode" onClick={() => press('C')}>Effacer</button>
+            {['7', '8', '9', '⌫', '4', '5', '6', ',', '1', '2', '3', '0'].map((k) => <button key={k} type="button" onClick={() => press(k)}>{k}</button>)}
+          </div>
+        </div>}
         <div className="pos-sum">
           <div className="row small muted" style={{ justifyContent: 'space-between' }}><span>{totals.items.toLocaleString('fr-FR')} article{totals.items > 1 ? 's' : ''} · HT {money(totals.ht)}</span><span>TVA {money(totals.vat)}</span></div>
+          {totals.discount > 0 && <div className="row small" style={{ justifyContent: 'space-between' }}><span>Remises</span><span>− {money(totals.discount)}</span></div>}
           <div className="pos-total"><span>Total</span><b>{money(totals.ttc)}</b></div>
-          <button className="btn primary pos-pay" disabled={!cart.length || ctx?.readOnly} onClick={startPay}>Encaisser <span className="small">(F9)</span></button>
+          <button className="btn primary pos-pay" disabled={!cart.length || !canSell || session.status !== 'open'} onClick={startPay}>Encaisser <span className="small">(F9)</span></button>
         </div>
       </aside>
     </div>
+    {/* Téléphone : le panier est sous la grille ; le total et l'encaissement restent à portée de pouce. */}
+    <button type="button" className="pos-mobile-bar no-print" disabled={!cart.length || !canSell || session.status !== 'open'}
+      onClick={() => (cart.length ? startPay() : undefined)}>
+      <span>{totals.items.toLocaleString('fr-FR')} article{totals.items > 1 ? 's' : ''} · Encaisser</span><span>{money(totals.ttc)}</span>
+    </button>
 
       {pay && (
         <div className="modal-back" onClick={() => setPay(null)}>
-          <form className="modal" style={{ width: 'min(520px, 100%)' }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (!missing && !nonCashOver) sell(); }}>
+          <form className="modal" style={{ width: 'min(560px, 100%)' }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (!missing && !nonCashOver) sell(); }}>
             <h2 style={{ margin: 0 }}>Encaisser {money(totals.ttc)}</h2>
-            <Alert>{error}</Alert>
-            <Field label="Espèces reçues" type="number" min={0} step="any" autoFocus value={pay.cash} onChange={(e) => setPay({ ...pay, cash: e.target.value })} placeholder="0" />
-            <div className="row">
-              <button type="button" className="btn sm" onClick={() => setPay({ ...pay, cash: String(Math.max(0, totals.ttc - mobile - card)) })}>Compte juste</button>
-              {notes.map((v) => <button key={v} type="button" className="btn sm" onClick={() => setPay({ ...pay, cash: String(v) })}>{money(v)}</button>)}
+            <Alert>{!approval && error}</Alert>
+            <div className="pos-methods">
+              {methods.map((m, i) => (
+                <div key={m.id} className="pos-method">
+                  <label htmlFor={`pm-${m.id}`}><b>{m.name}</b></label>
+                  <input id={`pm-${m.id}`} className="input" type="number" min={0} step="1" inputMode="numeric" autoFocus={i === 0} value={pay[m.id] ?? ''} onChange={(e) => setPay({ ...pay, [m.id]: e.target.value })} placeholder="0" />
+                  <button type="button" className="btn sm" onClick={() => rest(m.id)}>{m.type === 'cash' ? 'Compte juste' : 'Le reste'}</button>
+                  {m.type !== 'cash' && num(pay[m.id] ?? '') > 0 && <input className="input" style={{ gridColumn: '1 / -1' }} value={refs[m.id] ?? ''} onChange={(e) => setRefs({ ...refs, [m.id]: e.target.value })} placeholder={`Référence de la transaction ${m.name} (facultatif)`} />}
+                </div>
+              ))}
             </div>
-            <div className="grid2">
-              <Field label="Mobile money" type="number" min={0} step="any" value={pay.mobile} onChange={(e) => setPay({ ...pay, mobile: e.target.value })} placeholder="0" />
-              <Field label="Référence de la transaction" value={pay.mobileRef} onChange={(e) => setPay({ ...pay, mobileRef: e.target.value })} placeholder="Facultatif" />
-              {withCard && <Field label="Carte bancaire" type="number" min={0} step="any" value={pay.card} onChange={(e) => setPay({ ...pay, card: e.target.value })} placeholder="0" />}
-            </div>
-            <div className="row">
-              <button type="button" className="btn sm" onClick={() => setPay({ ...pay, mobile: String(Math.max(0, totals.ttc - cash - card)) })}>Reste en mobile money</button>
-              {withCard && <button type="button" className="btn sm" onClick={() => setPay({ ...pay, card: String(Math.max(0, totals.ttc - cash - mobile)) })}>Reste par carte</button>}
-            </div>
+            {cashMethod && <div className="row">{notes.map((v) => <button key={v} type="button" className="btn sm" onClick={() => setPay({ ...pay, [cashMethod.id]: String(v) })}>{money(v)}</button>)}</div>}
             <div className="pos-change">
               {missing > 0 ? <><span>Reste à payer</span><b style={{ color: 'var(--crit)' }}>{money(missing)}</b></> : <><span>Monnaie à rendre</span><b>{money(change)}</b></>}
             </div>
-            {nonCashOver && <Alert kind="warn">Le mobile money et la carte ne peuvent pas dépasser le total : seule la monnaie en espèces se rend.</Alert>}
-            {change > 0 && cash < change && !nonCashOver && <Alert kind="warn">La monnaie se rend en espèces : elle ne peut pas dépasser les espèces reçues.</Alert>}
-            <div className="row"><button className="btn primary" disabled={busy || missing > 0 || nonCashOver || (change > 0 && cash < change)}>{busy ? 'Enregistrement…' : 'Valider le ticket'}</button>
+            {nonCashOver && <Alert kind="warn">Carte, mobile money et virement ne peuvent pas dépasser le total : seule la monnaie en espèces se rend.</Alert>}
+            {change > 0 && cashIn < change && !nonCashOver && <Alert kind="warn">La monnaie se rend en espèces : elle ne peut pas dépasser les espèces reçues.</Alert>}
+            {needsApproval && <Alert kind="info">Une remise dépasse le plafond de la caisse ({cap} %) : un responsable la validera avec son code.</Alert>}
+            {!online && <Alert kind="warn">Hors ligne : la vente sera gardée sur cet appareil et envoyée au retour du réseau.</Alert>}
+            <div className="row"><button className="btn primary" disabled={busy || missing > 0 || nonCashOver || (change > 0 && cashIn < change)}>{busy ? 'Enregistrement…' : 'Valider le ticket'}</button>
               <button type="button" className="btn" onClick={() => setPay(null)}>Retour</button></div>
+          </form>
+        </div>
+      )}
+
+      {approval && (
+        <div className="modal-back" onClick={() => setApproval(null)}>
+          <form className="modal" style={{ width: 'min(420px, 100%)' }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); sell({ userId: approval.userId, pin: approval.pin }); }}>
+            <h2 style={{ margin: 0 }}>Validation de la remise</h2>
+            <p className="small muted" style={{ margin: 0 }}>Remise au-delà de {cap} % : un responsable saisit son code sur cet appareil.</p>
+            <Alert>{error}</Alert>
+            <label className="field">Responsable
+              <select className="input" value={approval.userId} onChange={(e) => setApproval({ ...approval, userId: e.target.value })}>{approval.managers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
+            <Field label="Code responsable" type="password" inputMode="numeric" autoComplete="off" autoFocus required pattern="\d{4,6}" maxLength={6} value={approval.pin} onChange={(e) => setApproval({ ...approval, pin: e.target.value.replace(/\D/g, '') })} />
+            <div className="row"><button className="btn primary" disabled={busy || approval.pin.length < 4}>Valider et encaisser</button><button type="button" className="btn" onClick={() => setApproval(null)}>Annuler</button></div>
           </form>
         </div>
       )}
 
       {ticket && (
         <div className="modal-back" onClick={next}>
-          <div className="modal" style={{ width: 'min(420px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal" style={{ width: 'min(440px, 100%)' }} onClick={(e) => e.stopPropagation()}>
             <div className="no-print">
               {ticket.change > 0 ? <div className="pos-change big"><span>Monnaie à rendre</span><b>{money(ticket.change)}</b></div>
-                : <Alert kind="ok">Ticket {ticket.number} enregistré : {money(ticket.totalTtc)} {ticket.payments.map((p: any) => POS_METHODS[p.method]).join(' + ').toLowerCase()}.</Alert>}
+                : <Alert kind="ok">Ticket {ticket.number} enregistré : {money(ticket.totalTtc)}.</Alert>}
+              {ticket.offline && <Alert kind="warn">Vente gardée sur l’appareil (hors ligne) : elle sera envoyée au retour du réseau.</Alert>}
             </div>
-            <PosTicket t={ticket} />
+            <PosTicket t={ticket} width={config.printerWidth} />
             <div className="row no-print">
               <button className="btn primary" autoFocus onClick={next}>Nouvelle vente</button>
-              <button className="btn" onClick={() => window.print()}>Imprimer le ticket</button>
+              <button className="btn" onClick={() => window.print()}>Imprimer</button>
+            </div>
+            <div className="no-print" style={{ display: 'grid', gap: 8 }}>
+              <div className="row">
+                <input className="input" style={{ flex: 1, minWidth: 160 }} type="tel" value={share.phone} onChange={(e) => setShare({ ...share, phone: e.target.value })} placeholder="WhatsApp du client (07 00 00 00 00)" aria-label="Numéro WhatsApp" />
+                <button className="btn" onClick={whatsapp}>Envoyer par WhatsApp</button>
+              </div>
+              {ticket.id && online && <div className="row">
+                <input className="input" style={{ flex: 1, minWidth: 160 }} type="email" value={share.email} onChange={(e) => setShare({ ...share, email: e.target.value, sent: false })} placeholder="E-mail du client" aria-label="E-mail du client" />
+                <button className="btn" disabled={busy || !share.email.includes('@') || share.sent} onClick={sendMail}>{share.sent ? 'Envoyé' : 'Envoyer par e-mail'}</button>
+              </div>}
+              {ticket.id && online && !share.url && <button type="button" className="btn sm" style={{ justifySelf: 'start' }} onClick={loadShare}>Lien du ticket</button>}
+              {share.url && <input className="input small" readOnly value={share.url} onFocus={(e) => e.target.select()} aria-label="Lien du ticket" />}
             </div>
           </div>
         </div>
       )}
 
-      {closing && (
-        <div className="modal-back" onClick={() => setClosing(null)}>
-          <form className="modal" style={{ width: 'min(460px, 100%)' }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); close(); }}>
-            <h2 style={{ margin: 0 }}>Clôturer {register.name}</h2>
+      {modal === 'count' && (
+        <div className="modal-back" onClick={() => setModal(null)}>
+          <form className="modal" style={{ width: 'min(460px, 100%)' }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); count(); }}>
+            <h2 style={{ margin: 0 }}>Compter le tiroir</h2>
             <Alert>{error}</Alert>
-            <p className="small muted" style={{ margin: 0 }}>Comptez toutes les espèces du tiroir, fond de caisse compris. Le montant attendu s’affiche après la clôture (comptage à l’aveugle).</p>
-            <Field label="Espèces comptées (FCFA)" type="number" min={0} step="any" required autoFocus value={closing.counted} onChange={(e) => setClosing({ ...closing, counted: e.target.value })} />
-            <Field label="Note (facultatif)" value={closing.note} onChange={(e) => setClosing({ ...closing, note: e.target.value })} placeholder="Billet abîmé, erreur de rendu…" />
-            <div className="row"><button className="btn primary" disabled={busy}>Clôturer la session</button><button type="button" className="btn" onClick={() => setClosing(null)}>Annuler</button></div>
+            <p className="small muted" style={{ margin: 0 }}>Comptez toutes les espèces du tiroir, fond de caisse compris. Le montant attendu n’est pas affiché (comptage à l’aveugle) ; la vente s’arrête jusqu’à la validation par un responsable, qui sort le stock et passe l’écriture comptable.</p>
+            <Field label="Espèces comptées (FCFA)" type="number" min={0} step="1" required autoFocus value={form.counted} onChange={(e) => setForm({ ...form, counted: e.target.value })} />
+            <Field label="Note (facultatif)" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Billet abîmé, erreur de rendu…" />
+            <div className="row"><button className="btn primary" disabled={busy}>Enregistrer le comptage</button><button type="button" className="btn" onClick={() => setModal(null)}>Annuler</button></div>
           </form>
         </div>
       )}
+
+      {modal === 'move' && (
+        <div className="modal-back" onClick={() => setModal(null)}>
+          <form className="modal" style={{ width: 'min(460px, 100%)' }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); move(); }}>
+            <h2 style={{ margin: 0 }}>Entrée ou sortie d’espèces</h2>
+            <Alert>{error}</Alert>
+            <div className="seg" role="group" aria-label="Sens">
+              <button type="button" aria-pressed={form.direction === 'in'} onClick={() => setForm({ ...form, direction: 'in', category: 'transfer' })}>Entrée</button>
+              <button type="button" aria-pressed={form.direction === 'out'} onClick={() => setForm({ ...form, direction: 'out', category: 'transport' })}>Sortie</button>
+            </div>
+            <label className="field">Nature
+              <select className="input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+                {Object.entries(form.direction === 'in' ? CASH_IN : CASH_OUT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            <Field label="Montant (FCFA)" type="number" min={1} step="1" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+            <Field label="Motif" required minLength={2} maxLength={200} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Ex. Taxi pour livraison, monnaie apportée du coffre" />
+            <div className="row"><button className="btn primary" disabled={busy}>Enregistrer</button><button type="button" className="btn" onClick={() => setModal(null)}>Annuler</button></div>
+          </form>
+        </div>
+      )}
+
+      {modal === 'report' && report && (
+        <div className="modal-back" onClick={() => setModal(null)}>
+          <div className="modal" style={{ width: 'min(440px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+            <ZReport r={report} />
+            <div className="row no-print"><button className="btn primary" onClick={() => window.print()}>Imprimer</button><button className="btn" onClick={() => setModal(null)}>Fermer</button></div>
+          </div>
+        </div>
+      )}
+
+      {modal === 'scan' && <CameraScan onClose={() => { setModal(null); focus(); }} onCode={(c) => { if (scanned(c)) setModal(null); }} />}
+
+      {modal === 'queue' && (
+        <div className="modal-back" onClick={() => setModal(null)}>
+          <div className="modal" style={{ width: 'min(560px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ margin: 0 }}>Ventes gardées sur cet appareil</h2>
+            <p className="small muted" style={{ margin: 0 }}>Elles partent d’elles-mêmes au retour du réseau. Une vente refusée par le serveur reste ici avec son motif : montrez-la à un responsable pour la régulariser (elle ne sera jamais comptée deux fois).</p>
+            <div className="table-wrap"><table><thead><tr><th>Ticket</th><th>Heure</th><th className="n">Total</th><th>État</th></tr></thead><tbody>
+              {queue.map((x) => <tr key={x.clientUuid}><td>{x.ticket?.number}</td><td>{new Date(x.createdAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</td>
+                <td className="n">{money(x.ticket?.totalTtc ?? 0)}</td><td className="small">{x.error ? <span style={{ color: 'var(--crit)' }}>{x.error.message}</span> : 'En attente'}</td></tr>)}
+            </tbody></table></div>
+            <div className="row"><button className="btn primary" onClick={() => sync()}>Envoyer maintenant</button><button className="btn" onClick={() => setModal(null)}>Fermer</button></div>
+          </div>
+        </div>
+      )}
     </>
+  );
+}
+
+/** Scan par la caméra (téléphone, tablette) avec le détecteur de codes-barres du navigateur. */
+function CameraScan({ onCode, onClose }: { onCode: (code: string) => void; onClose: () => void }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [msg, setMsg] = useState('Présentez le code-barres devant la caméra.');
+  useEffect(() => {
+    const Detector = (window as any).BarcodeDetector;
+    if (!Detector) { setMsg('Ce navigateur ne lit pas les codes-barres par la caméra (Chrome sur Android le fait). Utilisez une douchette ou la recherche.'); return; }
+    let stream: MediaStream | null = null; let stop = false; let last = '';
+    const detector = new Detector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'] });
+    navigator.mediaDevices?.getUserMedia({ video: { facingMode: 'environment' } }).then(async (s) => {
+      stream = s;
+      if (!video.current) return;
+      video.current.srcObject = s; await video.current.play();
+      const tick = async () => {
+        if (stop || !video.current) return;
+        try {
+          const found = await detector.detect(video.current);
+          if (found[0]?.rawValue && found[0].rawValue !== last) { last = found[0].rawValue; onCode(last); setMsg(`Lu : ${last}`); }
+        } catch { /* image suivante */ }
+        setTimeout(tick, 250);
+      };
+      tick();
+    }).catch(() => setMsg('Caméra indisponible : autorisez l’accès à la caméra pour ce site, ou utilisez une douchette.'));
+    return () => { stop = true; stream?.getTracks().forEach((t) => t.stop()); };
+  }, []); // eslint-disable-line
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal pos-scan" style={{ width: 'min(480px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+        <h2 style={{ margin: 0 }}>Scanner un article</h2>
+        <video ref={video} muted playsInline />
+        <p className="small muted" style={{ margin: 0 }}>{msg}</p>
+        <div className="row"><button className="btn" onClick={onClose}>Fermer</button></div>
+      </div>
+    </div>
   );
 }

@@ -173,7 +173,7 @@ export class PosController {
       clientUuid: uuid('Identifiant de retour invalide'), sessionId: uuid('Session introuvable'), seq: z.number().int().positive().max(2e9).optional(),
       reason: z.string().trim().min(2, { message: 'Indiquez le motif du retour' }).max(300), restock: z.boolean().default(true),
       lines: z.array(z.object({ lineId: uuid('Ligne introuvable'), quantity: qty }).strict()).min(1, { message: 'Choisissez au moins un article rendu' }).max(300),
-      payments: z.array(PaymentSchema).max(10).optional(),
+      payments: z.array(PaymentSchema).max(10).optional(), methodId: uuid('Moyen de paiement introuvable').optional(),
     }).strict(), body));
   }
 

@@ -44,6 +44,8 @@ export interface OrderInput {
 }
 export interface RefundInput {
   clientUuid: string; sessionId: string; reason: string; restock: boolean; lines: { lineId: string; quantity: number }[]; payments?: PaymentInput[];
+  /** Moyen qui rembourse la totalité (à défaut de paiements détaillés ; espèces par défaut). */
+  methodId?: string;
   seq?: number;
 }
 
@@ -89,14 +91,14 @@ export class PosService {
       ];
       await trx.insertInto('payment_method').values(rows.map((r, i) => ({
         company_id: t.companyId, name: r.name, type: r.type, operator: r.operator, treasury_account_id: r.treasury_account_id, position: i, archived_at: r.archived ? new Date() : null,
-      }))).execute();
+      }))).onConflict((oc) => oc.doNothing()).execute(); // deux écrans ouverts en même temps : une seule création
     }
     // Caisse sans moyen autorisé (caisse reprise de l'ancien point de vente) : tous les moyens actifs.
     const bare = await trx.selectFrom('pos_config as c').select('c.id')
       .where((eb) => eb.not(eb.exists(eb.selectFrom('pos_config_payment_method as m').select('m.config_id').whereRef('m.config_id', '=', 'c.id').whereRef('m.company_id', '=', 'c.company_id')))).execute();
     if (bare.length) {
       const active = await trx.selectFrom('payment_method').select('id').where('archived_at', 'is', null).execute();
-      if (active.length) await trx.insertInto('pos_config_payment_method').values(bare.flatMap((c) => active.map((m) => ({ company_id: t.companyId, config_id: c.id, payment_method_id: m.id })))).execute();
+      if (active.length) await trx.insertInto('pos_config_payment_method').values(bare.flatMap((c) => active.map((m) => ({ company_id: t.companyId, config_id: c.id, payment_method_id: m.id })))).onConflict((oc) => oc.doNothing()).execute();
     }
   }
 
@@ -384,7 +386,8 @@ export class PosService {
     const s = this.sessionOut(await this.sessionRows(trx, t).where('x.id', '=', sessionId).executeTakeFirstOrThrow())!;
     const c = this.configOut(await this.configRows(trx, t).where('r.id', '=', s.configId).executeTakeFirstOrThrow());
     const methods = (await this.methodRows(trx)).filter((m) => !m.archivedAt && c.paymentMethodIds.includes(m.id)).map((m) => ({ id: m.id, name: m.name, type: m.type, operator: m.operator }));
-    return { session: s, config: c, methods };
+    const site = await trx.selectFrom('site').select(['name', 'address', 'phone']).where('id', '=', c.siteId).executeTakeFirstOrThrow();
+    return { session: s, config: c, methods, company: await this.header(trx, t), site };
   }
 
   async openSession(t: TenantInfo, configId: string, input: { openingFloat: number }) {
@@ -786,14 +789,14 @@ export class PosService {
         const ttc = last ? n(ol.total_ttc) - n(prev?.ttc) : franc((n(ol.total_ttc) * want.quantity) / n(ol.quantity));
         const ht = last ? n(ol.total_ht) - n(prev?.ht) : franc(ttc / (1 + n(ol.vat_rate) / 100));
         lines.push({ productId: ol.product_id, kind: ol.product_kind, description: ol.description, unit: ol.unit, quantity: want.quantity, listPrice: n(ol.list_price), unitPrice: n(ol.unit_price),
-          discountPct: n(ol.discount_pct), discountAmount: 0, vatRate: n(ol.vat_rate), ht, vat: ttc - ht, ttc, originLineId: ol.id });
+          discountPct: n(ol.discount_pct), discountAmount: Math.max(0, franc(n(ol.unit_price) * want.quantity) - ttc), vatRate: n(ol.vat_rate), ht, vat: ttc - ht, ttc, originLineId: ol.id });
       }
       const ttc = lines.reduce((a, l) => a + l.ttc, 0);
       // Remboursement : en espèces par défaut ; sinon les moyens indiqués, pour le total exact (pas de rendu sur un retour).
       let payments: PaymentInput[] = input.payments ?? [];
       if (!payments.length && ttc > 0) {
-        const cash = await trx.selectFrom('payment_method').select('id').where('type', '=', 'cash').executeTakeFirstOrThrow();
-        payments = [{ methodId: cash.id, amount: ttc }];
+        const methodId = input.methodId ?? (await trx.selectFrom('payment_method').select('id').where('type', '=', 'cash').executeTakeFirstOrThrow()).id;
+        payments = [{ methodId, amount: ttc }];
       }
       const total = payments.reduce((a, p) => a + p.amount, 0);
       if (total !== ttc) throw badRequest(`Le remboursement (${fcfa(total)}) doit être égal au montant du retour (${fcfa(ttc)}).`, undefined, 'refund_amount');

@@ -81,12 +81,11 @@ ALTER TABLE pos_session RENAME CONSTRAINT pos_session_company_id_register_id_fke
 ALTER TABLE pos_session ADD COLUMN legacy boolean NOT NULL DEFAULT false;
 UPDATE pos_session SET legacy = true;
 -- Une session restée ouverte est clôturée sans écart (espèces attendues = comptées).
-UPDATE pos_session x SET status = 'closed', closed_at = now(), closed_by = x.opened_by,
-  expected_cash = x.opening_float + coalesce((SELECT sum(p.amount) FROM sales_payment p JOIN sales_document d ON d.company_id = p.company_id AND d.id = p.document_id
-                                               WHERE d.company_id = x.company_id AND d.pos_session_id = x.id AND p.method = 'cash'), 0),
+UPDATE pos_session x SET status = 'closed', closed_at = now(), closed_by = x.opened_by, expected_cash = e.v, counted_cash = e.v, difference = 0,
   closing_note = 'Clôturée automatiquement au passage au nouveau point de vente.'
- WHERE x.status = 'open';
-UPDATE pos_session SET counted_cash = expected_cash, difference = 0 WHERE counted_cash IS NULL;
+  FROM (SELECT s.company_id, s.id, s.opening_float + coalesce((SELECT sum(p.amount) FROM sales_payment p JOIN sales_document d ON d.company_id = p.company_id AND d.id = p.document_id
+                                               WHERE d.company_id = s.company_id AND d.pos_session_id = s.id AND p.method = 'cash'), 0) AS v FROM pos_session s) e
+ WHERE e.company_id = x.company_id AND e.id = x.id AND x.status = 'open';
 
 ALTER TABLE pos_session DROP CONSTRAINT pos_session_status_check, DROP CONSTRAINT pos_session_closed_chk;
 ALTER TABLE pos_session

@@ -29,6 +29,7 @@ export interface CompanyContext {
 
 const Ctx = createContext<{ me: Me; ctx: CompanyContext | null; can: (p: string) => boolean; has: (feature: string) => boolean; refresh: () => Promise<void> } | null>(null);
 export const useSession = () => useContext(Ctx)!;
+const OFFLINE_KEY = 'kora.pos.session';
 
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -44,8 +45,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       const c = m.activeCompanyId ? await api<CompanyContext>('/company/context').catch(() => null) : null;
       setCtx(c);
       setMe(m);
+      // Dernier contexte connu, pour rouvrir l'écran de caisse sans réseau (vente hors ligne).
+      if (c) try { localStorage.setItem(OFFLINE_KEY, JSON.stringify({ me: m, ctx: c })); } catch { /* navigation privée */ }
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) router.replace('/connexion');
+      if (e instanceof ApiError && e.status === 401) { try { localStorage.removeItem(OFFLINE_KEY); } catch { /* */ } router.replace('/connexion'); return; }
+      if (!(e instanceof ApiError) && window.location.pathname.startsWith('/app/pos/caisse/')) {
+        try { const saved = JSON.parse(localStorage.getItem(OFFLINE_KEY) ?? 'null'); if (saved) { setCtx(saved.ctx); setMe(saved.me); } } catch { /* */ }
+      }
     }
   }, [router]);
   useEffect(() => { refresh(); }, [refresh]);
@@ -54,7 +60,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const can = (p: string) => !!ctx?.permissions.includes(p);
   const has = (feature: string) => !!ctx?.features?.includes(feature);
   const switchTo = async (companyId: string) => { await api('/auth/switch-company', { body: { companyId } }); await refresh(); router.push('/app'); };
-  const logout = async () => { await api('/auth/logout', { method: 'POST', body: {} }); router.replace('/connexion'); };
+  const logout = async () => { try { localStorage.removeItem(OFFLINE_KEY); } catch { /* */ } await api('/auth/logout', { method: 'POST', body: {} }); router.replace('/connexion'); };
   const status = ctx?.subscriptionStatus ? SUB_STATUS[ctx.subscriptionStatus] : null;
   const home = path === '/app';
   const app = currentApp(path);
