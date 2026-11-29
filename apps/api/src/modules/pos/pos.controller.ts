@@ -187,6 +187,15 @@ export class PosController {
     return this.pos.sendEmail(t, id, parse(z.object({ email: z.string().trim().toLowerCase().email({ message: 'Adresse e-mail invalide' }).max(200) }).strict(), body).email);
   }
 
+  // ---------------------------------------------------------------- réglages
+  @Permission('pos.read') @AllowWhenReadOnly()
+  @Get('settings')
+  settings(@Tenant() t: TenantInfo) { return this.pos.settings(t); }
+
+  @Permission('pos.admin')
+  @Put('settings')
+  setSettings(@Tenant() t: TenantInfo, @Body() body: unknown) { return this.pos.setSettings(t, parse(z.object({ cashierCreatesProducts: z.boolean() }).strict(), body)); }
+
   // ---------------------------------------------------------------- remises hors plafond
   @Permission('pos.sell') @AllowWhenReadOnly()
   @Get('managers')

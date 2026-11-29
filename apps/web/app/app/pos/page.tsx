@@ -19,6 +19,7 @@ export default function PosHome() {
   const admin = can('pos.admin') && writable;
   const [rows, setRows] = useState<any[] | null>(null);
   const [methods, setMethods] = useState<any[]>([]);
+  const [settings, setSettings] = useState<{ cashierCreatesProducts: boolean } | null>(null);
   const [archived, setArchived] = useState(false);
   const [edit, setEdit] = useState<any>(null);
   const [method, setMethod] = useState<any>(null);
@@ -30,6 +31,7 @@ export default function PosHome() {
   const load = useCallback(() => run(async () => {
     const [r, m] = await Promise.all([api<any[]>(`/company/pos/configs${archived ? '?archived=true' : ''}`), api<any[]>('/company/pos/payment-methods')]);
     setRows(r); setMethods(m);
+    api<any>('/company/pos/settings').then(setSettings, () => {});
   }), [archived]); // eslint-disable-line
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -111,6 +113,14 @@ export default function PosHome() {
           );
         })}
       </div>
+
+      {admin && settings && <section className="card" style={{ display: 'grid', gap: 6 }}>
+        <h2 style={{ margin: 0 }}>Réglages</h2>
+        <label className="row"><input type="checkbox" checked={settings.cashierCreatesProducts} disabled={busy}
+          onChange={(e) => run(async () => setSettings(await api('/company/pos/settings', { method: 'PUT', body: { cashierCreatesProducts: e.target.checked } })))} />
+          Les caissiers peuvent créer des articles depuis la caisse (bouton « + Article », code-barres inconnu)</label>
+        <p className="small muted" style={{ margin: 0 }}>Donne au rôle Caissier le droit « Articles : créer » ; il saisit alors aussi la quantité en stock de départ.</p>
+      </section>}
 
       {can('pos.read') && methods.length > 0 && <section className="card" style={{ display: 'grid', gap: 10 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>

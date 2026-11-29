@@ -70,11 +70,14 @@ describe('Isolation des données entre entreprises', () => {
     const posOrder = await B.agent.post(`/company/pos/sessions/${posSession.body.session?.id}/orders`).send({ clientUuid: randomUUID(), lines: [{ productId: product.body.id, quantity: 1 }],
       payments: [{ methodId: posMethod.body.id, amount: 1180, reference: 'WAVE-SECRET-BETA' }] });
     const posRefund = await B.agent.post(`/company/pos/orders/${posOrder.body.id}/refund`).send({ clientUuid: randomUUID(), sessionId: posSession.body.session?.id, reason: 'RETOUR-SECRET-BETA', lines: [{ lineId: posOrder.body.lines?.[0]?.id, quantity: 1 }] });
+    const bCategory = await B.agent.post('/company/product-categories').send({ name: 'Catégorie secrète Bêta' });
+    const bQuick = await B.agent.post('/company/products/quick').send({ id: randomUUID(), name: 'Article rapide secret Bêta', priceTtc: 1180, categoryId: bCategory.body.id, barcode: '2000000000015', openingQty: 3, configId: posConfig.body.id });
+    const bPhoto = await B.agent.put(`/company/products/${bQuick.body.id}/photo`).send({ photo: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' });
     const posMove = await B.agent.post(`/company/pos/sessions/${posSession.body.session?.id}/cash-moves`).send({ direction: 'in', category: 'transfer', amount: 2000, reason: 'APPORT-SECRET-BETA' });
     const sessions = await B.agent.get('/auth/sessions');
     const support = await platformUser(app, 'support');
     const grant = await support.agent.post('/platform/support-access').send({ companyId: B.companyId, reason: 'Diagnostic de test isolation', scope: ['users'] });
-    for (const r of [contact, product, quote, invoice, creditNote, supplier, order, bill, expense, od, employee, payrollRun, leave, posMethod, posConfig, posSession, posOrder, posRefund, posMove]) if (r.status >= 300) throw new Error(`données de B : ${r.status} ${JSON.stringify(r.body)}`);
+    for (const r of [contact, product, quote, invoice, creditNote, supplier, order, bill, expense, od, employee, payrollRun, leave, posMethod, posConfig, posSession, posOrder, posRefund, posMove, bCategory, bQuick, bPhoto]) if (r.status >= 300) throw new Error(`données de B : ${r.status} ${JSON.stringify(r.body)}`);
     expect((await B.agent.get(`/company/sales/documents/${invoice.body.id}`)).body).toMatchObject({ status: 'partially_paid', paidAmount: 1000 });
     const c = await ownerClient();
     const sub = await c.query('SELECT id FROM subscription WHERE company_id = $1', [B.companyId]);
@@ -84,9 +87,9 @@ describe('Isolation des données entre entreprises', () => {
     Object.assign(bIds, {
       company: B.companyId, role: role.body.id, invitation: inv.body.id, membership: members.body[0].id,
       session: sessions.body[0].id, grant: grant.body.id, invoice: invB.rows[0].id, contact: contact.body.id, product: product.body.id, quote: quote.body.id, salesInvoice: invoice.body.id, creditNote: creditNote.body.id, purchaseOrder: order.body.id, purchaseInvoice: bill.body.id, treasuryAccount: bCash.id, treasuryMovement: expense.body.id, journalEntry: od.body.id, employee: employee.body.id, payrollRun: payrollRun.body.id, payslip: payrollRun.body.payslips?.[0]?.id, leave: leave.body.id,
-      posMethod: posMethod.body.id, posConfig: posConfig.body.id, posSession: posSession.body.session.id, posOrder: posOrder.body.id, posLine: posOrder.body.lines[0].id, posRefund: posRefund.body.id,
+      posMethod: posMethod.body.id, posConfig: posConfig.body.id, posSession: posSession.body.session.id, posOrder: posOrder.body.id, posLine: posOrder.body.lines[0].id, posRefund: posRefund.body.id, category: bCategory.body.id, quickProduct: bQuick.body.id,
     });
-    bSecrets = [...Object.values(bIds), B.email, 'Entreprise Bêta', 'Rôle secret Bêta', 'invite.beta@test.ci', 'Client secret Bêta', 'client.beta@test.ci', 'Article secret Bêta', 'Ligne secrète Bêta', 'PAIEMENT-SECRET-BETA', 'RELANCE-SECRETE-BETA', 'Fournisseur secret Bêta', 'Achat secret Bêta', 'REF-SECRETE-BETA', 'DECAISSEMENT-SECRET-BETA', 'Caisse secrète Bêta', 'Dépense secrète Bêta', 'Écriture secrète Bêta', 'Ligne comptable secrète Bêta', 'Compte secret Bêta', 'Inventaire secret Bêta', 'Secret Bêta', 'RIB-SECRET-BETA', 'CONGE-SECRET-BETA', 'Wave secret Bêta', 'Caisse POS secrète Bêta', 'PIED-TICKET-SECRET-BETA', 'WAVE-SECRET-BETA', 'RETOUR-SECRET-BETA', 'APPORT-SECRET-BETA'];
+    bSecrets = [...Object.values(bIds), B.email, 'Entreprise Bêta', 'Rôle secret Bêta', 'invite.beta@test.ci', 'Client secret Bêta', 'client.beta@test.ci', 'Article secret Bêta', 'Ligne secrète Bêta', 'PAIEMENT-SECRET-BETA', 'RELANCE-SECRETE-BETA', 'Fournisseur secret Bêta', 'Achat secret Bêta', 'REF-SECRETE-BETA', 'DECAISSEMENT-SECRET-BETA', 'Caisse secrète Bêta', 'Dépense secrète Bêta', 'Écriture secrète Bêta', 'Ligne comptable secrète Bêta', 'Compte secret Bêta', 'Inventaire secret Bêta', 'Secret Bêta', 'RIB-SECRET-BETA', 'CONGE-SECRET-BETA', 'Wave secret Bêta', 'Caisse POS secrète Bêta', 'PIED-TICKET-SECRET-BETA', 'WAVE-SECRET-BETA', 'RETOUR-SECRET-BETA', 'APPORT-SECRET-BETA', 'Catégorie secrète Bêta', 'Article rapide secret Bêta', '2000000000015'];
   });
 
   afterAll(async () => { await app.close(); });

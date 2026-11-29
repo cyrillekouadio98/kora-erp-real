@@ -31,9 +31,10 @@ describe('Point de vente : caisses, sessions, ventes, retours et clôture', () =
     app = await createApp();
     owner = await signup(app);
     await owner.agent.post('/company/subscription/change').send({ planCode: 'premium', billingCycle: 'monthly' });
-    rice = (await owner.agent.post('/company/products').send({ name: 'Riz parfumé 5 kg', salePrice: 5000, purchasePrice: 4000, vatRate: 0, unit: 'sac', barcode: '6151100000017', category: 'Épicerie' })).body.id;
+    const grocery = (await owner.agent.post('/company/product-categories').send({ name: 'Épicerie' })).body.id;
+    rice = (await owner.agent.post('/company/products').send({ name: 'Riz parfumé 5 kg', salePrice: 5000, purchasePrice: 4000, vatRate: 0, unit: 'sac', barcode: '6151100000017', categoryId: grocery })).body.id;
     // 1 500 HT à 18 % : 1 770 TTC à la caisse.
-    oil = (await owner.agent.post('/company/products').send({ name: 'Huile 1 L', salePrice: 1500, purchasePrice: 1100, vatRate: 18, unit: 'bouteille', category: 'Épicerie' })).body.id;
+    oil = (await owner.agent.post('/company/products').send({ name: 'Huile 1 L', salePrice: 1500, purchasePrice: 1100, vatRate: 18, unit: 'bouteille', categoryId: grocery })).body.id;
     delivery = (await owner.agent.post('/company/products').send({ kind: 'service', name: 'Livraison', salePrice: 1000, vatRate: 18 })).body.id;
     await owner.agent.post(`/company/stock/${rice}/opening`).send({ quantity: 20, unitCost: 4000 });
     await owner.agent.post(`/company/stock/${oil}/opening`).send({ quantity: 50, unitCost: 1100 });

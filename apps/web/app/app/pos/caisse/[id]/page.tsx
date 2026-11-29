@@ -4,10 +4,12 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { api, ApiError } from '@/lib/api';
 import { money } from '@/lib/format';
-import { isOffline, kitGet, kitSave, newUuid, queueAdd, queueAll, QueuedOrder, registerPosWorker, syncQueue } from '@/lib/pos-offline';
+import { isOffline, kitGet, kitSave, newUuid, productQueueAll, QueuedProduct, queueAdd, queueAll, QueuedOrder, registerPosWorker, syncQueue } from '@/lib/pos-offline';
+import { NewProductScreen } from '@/components/pos-new-product';
 import { useSession } from '@/components/session';
 import { CASH_IN, CASH_OUT, lineAmounts, PosTicket, qty as fmtQty, ticketText, ZReport } from '@/components/pos';
 import { Alert, Field, useAction } from '@/components/ui';
+import { CameraScan } from '@/components/pos-scan';
 
 interface CartLine { key: string; productId: string; name: string; unit: string; listPrice: number; unitPrice: number; vatRate: number; quantity: number; discountPct: number; discountAmount: number; stock: number | null }
 type PadMode = 'qty' | 'price' | 'disc';
@@ -40,6 +42,9 @@ export default function PosScreen() {
   const [ticket, setTicket] = useState<any>(null);
   const [share, setShare] = useState<{ url?: string; email: string; phone: string; sent?: boolean }>({ email: '', phone: '' });
   const [modal, setModal] = useState<null | 'count' | 'move' | 'report' | 'scan' | 'queue'>(null);
+  const [pendingProducts, setPendingProducts] = useState<QueuedProduct[]>([]);
+  const [unknown, setUnknown] = useState<string | null>(null);
+  const [creating, setCreating] = useState<{ barcode?: string; toCart: boolean } | null>(null);
   const [form, setForm] = useState<any>({});
   const [report, setReport] = useState<any>(null);
   const [opening, setOpening] = useState('');
@@ -72,12 +77,12 @@ export default function PosScreen() {
       setKit(saved.kit); setConfig(saved.kit.config); setCatalog(saved.catalog); setCustomers(saved.customers);
     }
   }, [id]);
-  const refreshQueue = useCallback(async () => setQueue(await queueAll()), []);
+  const refreshQueue = useCallback(async () => { setQueue(await queueAll()); setPendingProducts(await productQueueAll()); }, []);
   useEffect(() => { registerPosWorker(); run(load); refreshQueue(); }, [load]); // eslint-disable-line
 
   // Retour du réseau : la file d'attente part d'elle-même (et toutes les 30 s tant qu'il en reste).
   const sync = useCallback(async () => {
-    if (!(await queueAll()).length) return;
+    if (!(await queueAll()).length && !(await productQueueAll()).length) return;
     try { const r = await syncQueue(); setOnline(true); if (r.sent) setNotice(`${r.sent} vente${r.sent > 1 ? 's' : ''} hors ligne envoyée${r.sent > 1 ? 's' : ''}.`); }
     catch (e) { if (isOffline(e)) setOnline(false); }
     await refreshQueue();
@@ -92,7 +97,7 @@ export default function PosScreen() {
 
   // Le champ de scan garde la main quand aucune fenêtre n'est ouverte (la douchette tape vite).
   const modalOpen = useRef(false);
-  modalOpen.current = !!(pay || ticket || modal || approval);
+  modalOpen.current = !!(pay || ticket || modal || approval || unknown || creating);
   const focus = () => { setTimeout(() => { if (!modalOpen.current) search.current?.focus(); }, 30); };
   useEffect(() => { if (!modalOpen.current) focus(); }, [kit, !!pay, !!ticket, modal, !!approval]); // eslint-disable-line
 
@@ -149,8 +154,17 @@ export default function PosScreen() {
   const scanned = (code: string, quantity = 1) => {
     const exact = catalog.find((p) => p.barcode === code || p.code.toLowerCase() === code.toLowerCase());
     if (exact) { add(exact, quantity); return true; }
+    // Code-barres inconnu : proposer de créer l'article (avec ce code), à qui peut créer des articles.
+    if (/^[0-9]{8,14}$/.test(code) && can('products.create') && !ctx?.readOnly) { setUnknown(code); setQ(''); return true; }
     setNotice(`Aucun article pour le code « ${code} ».`);
     return false;
+  };
+  /** Article créé depuis la caisse : il rejoint le catalogue (et l'appareil), et le panier s'il vient d'un scan. */
+  const productSaved = (item: any, opts: { again: boolean }) => {
+    setCatalog((c) => { const next = [...c.filter((p) => p.id !== item.id), item].sort((a, b) => a.name.localeCompare(b.name, 'fr')); kitGet(id).then((k) => k && kitSave({ ...k, catalog: next })); return next; });
+    if (creating?.toCart && session?.status === 'open') add(item);
+    refreshQueue();
+    if (!opts.again) { setCreating(null); focus(); } else setCreating({ toCart: false });
   };
   const onEnter = () => {
     if (!parsed.text) { if (cart.length) startPay(); return; }
@@ -286,12 +300,12 @@ export default function PosScreen() {
   const failed = queue.filter((x) => x.error);
   return (
     <>
-    {(!online || queue.length > 0) && <div className="pos-offline no-print" style={{ marginBottom: 10 }}>
+    {(!online || queue.length > 0 || pendingProducts.length > 0) && <div className="pos-offline no-print" style={{ marginBottom: 10 }}>
       <b>{online ? 'Ventes à envoyer' : 'Hors ligne'}</b>
-      <span>{online ? '' : 'Les ventes sont gardées sur cet appareil et partiront au retour du réseau. '}{queue.length ? `${queue.length} vente${queue.length > 1 ? 's' : ''} en attente${failed.length ? `, dont ${failed.length} refusée${failed.length > 1 ? 's' : ''}` : ''}.` : ''}</span>
+      <span>{online ? '' : 'Les ventes sont gardées sur cet appareil et partiront au retour du réseau. '}{queue.length ? `${queue.length} vente${queue.length > 1 ? 's' : ''} en attente${failed.length ? `, dont ${failed.length} refusée${failed.length > 1 ? 's' : ''}` : ''}. ` : ''}{pendingProducts.length ? `${pendingProducts.length} article${pendingProducts.length > 1 ? 's' : ''} à créer.` : ''}</span>
       <span style={{ flex: 1 }} />
-      {queue.length > 0 && <button className="btn sm" onClick={() => setModal('queue')}>Détail</button>}
-      {queue.length > 0 && <button className="btn sm" onClick={() => sync()}>Envoyer maintenant</button>}
+      {(queue.length > 0 || pendingProducts.length > 0) && <button className="btn sm" onClick={() => setModal('queue')}>Détail</button>}
+      {(queue.length > 0 || pendingProducts.length > 0) && <button className="btn sm" onClick={() => sync()}>Envoyer maintenant</button>}
     </div>}
     <div className="pos-screen">
       <div className="pos-left">
@@ -300,6 +314,7 @@ export default function PosScreen() {
           <span className="small muted">Session {session.number} · {session.openedBy}</span>
           <span style={{ flex: 1 }} />
           <Link className="btn sm" href="/app/pos">Caisses</Link>
+          {can('products.create') && !ctx?.readOnly && <button className="btn sm" onClick={() => setCreating({ toCart: false })}>+ Article</button>}
           {online && can('pos.read') && <button className="btn sm" onClick={showReport}>Rapport X</button>}
           {session.status === 'open' && canSell && (mine || can('pos.session_close')) && online && <>
             <button className="btn sm" onClick={() => { setForm({ direction: 'out', category: 'transport', amount: '', reason: '' }); setModal('move'); }}>Entrée / sortie</button>
@@ -494,6 +509,20 @@ export default function PosScreen() {
         </div>
       )}
 
+      {unknown && (
+        <div className="modal-back" onClick={() => { setUnknown(null); focus(); }}>
+          <div className="modal" role="alertdialog" aria-labelledby="unknown-title" style={{ width: 'min(400px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+            <h2 id="unknown-title" style={{ margin: 0 }}>Article introuvable. Le créer ?</h2>
+            <p style={{ margin: 0 }}>Aucun article n’a le code-barres <b>{unknown}</b>.</p>
+            <div className="row"><button className="btn primary np-tap" autoFocus onClick={() => { setCreating({ barcode: unknown, toCart: true }); setUnknown(null); }}>Créer l’article</button>
+              <button className="btn np-tap" onClick={() => { setUnknown(null); focus(); }}>Annuler</button></div>
+          </div>
+        </div>
+      )}
+
+      {creating && <NewProductScreen key={creating.barcode ?? 'new'} config={{ id, name: config.name }} catalog={catalog} online={online} barcode={creating.barcode}
+        onClose={() => { setCreating(null); focus(); }} onSaved={productSaved} />}
+
       {modal === 'scan' && <CameraScan onClose={() => { setModal(null); focus(); }} onCode={(c) => { if (scanned(c)) setModal(null); }} />}
 
       {modal === 'queue' && (
@@ -501,6 +530,9 @@ export default function PosScreen() {
           <div className="modal" style={{ width: 'min(560px, 100%)' }} onClick={(e) => e.stopPropagation()}>
             <h2 style={{ margin: 0 }}>Ventes gardées sur cet appareil</h2>
             <p className="small muted" style={{ margin: 0 }}>Elles partent d’elles-mêmes au retour du réseau. Une vente refusée par le serveur reste ici avec son motif : montrez-la à un responsable pour la régulariser (elle ne sera jamais comptée deux fois).</p>
+            {pendingProducts.length > 0 && <div className="table-wrap"><table><thead><tr><th>Article à créer</th><th>État</th></tr></thead><tbody>
+              {pendingProducts.map((p) => <tr key={p.id}><td>{p.name}</td><td className="small">{p.error ? <span style={{ color: 'var(--crit)' }}>{p.error.message}</span> : 'En attente'}</td></tr>)}
+            </tbody></table></div>}
             <div className="table-wrap"><table><thead><tr><th>Ticket</th><th>Heure</th><th className="n">Total</th><th>État</th></tr></thead><tbody>
               {queue.map((x) => <tr key={x.clientUuid}><td>{x.ticket?.number}</td><td>{new Date(x.createdAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</td>
                 <td className="n">{money(x.ticket?.totalTtc ?? 0)}</td><td className="small">{x.error ? <span style={{ color: 'var(--crit)' }}>{x.error.message}</span> : 'En attente'}</td></tr>)}
@@ -510,42 +542,5 @@ export default function PosScreen() {
         </div>
       )}
     </>
-  );
-}
-
-/** Scan par la caméra (téléphone, tablette) avec le détecteur de codes-barres du navigateur. */
-function CameraScan({ onCode, onClose }: { onCode: (code: string) => void; onClose: () => void }) {
-  const video = useRef<HTMLVideoElement>(null);
-  const [msg, setMsg] = useState('Présentez le code-barres devant la caméra.');
-  useEffect(() => {
-    const Detector = (window as any).BarcodeDetector;
-    if (!Detector) { setMsg('Ce navigateur ne lit pas les codes-barres par la caméra (Chrome sur Android le fait). Utilisez une douchette ou la recherche.'); return; }
-    let stream: MediaStream | null = null; let stop = false; let last = '';
-    const detector = new Detector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'] });
-    navigator.mediaDevices?.getUserMedia({ video: { facingMode: 'environment' } }).then(async (s) => {
-      stream = s;
-      if (!video.current) return;
-      video.current.srcObject = s; await video.current.play();
-      const tick = async () => {
-        if (stop || !video.current) return;
-        try {
-          const found = await detector.detect(video.current);
-          if (found[0]?.rawValue && found[0].rawValue !== last) { last = found[0].rawValue; onCode(last); setMsg(`Lu : ${last}`); }
-        } catch { /* image suivante */ }
-        setTimeout(tick, 250);
-      };
-      tick();
-    }).catch(() => setMsg('Caméra indisponible : autorisez l’accès à la caméra pour ce site, ou utilisez une douchette.'));
-    return () => { stop = true; stream?.getTracks().forEach((t) => t.stop()); };
-  }, []); // eslint-disable-line
-  return (
-    <div className="modal-back" onClick={onClose}>
-      <div className="modal pos-scan" style={{ width: 'min(480px, 100%)' }} onClick={(e) => e.stopPropagation()}>
-        <h2 style={{ margin: 0 }}>Scanner un article</h2>
-        <video ref={video} muted playsInline />
-        <p className="small muted" style={{ margin: 0 }}>{msg}</p>
-        <div className="row"><button className="btn" onClick={onClose}>Fermer</button></div>
-      </div>
-    </div>
   );
 }

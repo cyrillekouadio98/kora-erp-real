@@ -11,7 +11,7 @@ import { assertSiteAccess, inScope, workingSite } from '../../common/sites';
 import { config as appConfig } from '../../config';
 import { DatabaseService, setTenantContext, TenantTrx } from '../../db/database.service';
 import type { MobileOperator, PosMethodType } from '../../db/schema';
-import { ACCOUNTS, AccountingService, LineInput, POS_SALES } from '../accounting/accounting.service';
+import { ACCOUNTS, AccountingService, LineInput, POS_SALES, salesAccount } from '../accounting/accounting.service';
 import { AuditService } from '../audit/audit.service';
 import { logoDataUrl } from '../companies/company-logo';
 import { MailService } from '../mail/mail.service';
@@ -316,12 +316,16 @@ export class PosService {
       const r = await this.config(trx, t, configId);
       const rows = await trx.selectFrom('product as p')
         .leftJoin('stock_level as sl', (j) => j.onRef('sl.product_id', '=', 'p.id').onRef('sl.company_id', '=', 'p.company_id').on('sl.warehouse_id', '=', r.warehouse_id))
-        .select(['p.id', 'p.code', 'p.barcode', 'p.name', 'p.kind', 'p.unit', 'p.category', 'p.sale_price as salePrice', 'p.vat_rate as vatRate', 'p.track_stock as trackStock', 'sl.quantity as stock'])
-        .where('p.archived_at', 'is', null).where((eb) => eb.or([eb('p.site_id', 'is', null), eb('p.site_id', '=', r.site_id)]))
+        .leftJoin('product_category as c', (j) => j.onRef('c.id', '=', 'p.category_id').onRef('c.company_id', '=', 'p.company_id'))
+        .leftJoin('product_photo as ph', (j) => j.onRef('ph.product_id', '=', 'p.id').onRef('ph.company_id', '=', 'p.company_id'))
+        .select(['p.id', 'p.code', 'p.barcode', 'p.name', 'p.kind', 'p.unit', 'c.name as category', 'p.category_id as categoryId', 'p.sale_price as salePrice', 'p.vat_rate as vatRate',
+          'p.track_stock as trackStock', 'sl.quantity as stock', 'ph.updated_at as photoAt'])
+        .where('p.archived_at', 'is', null).where('p.pos_available', '=', true).where((eb) => eb.or([eb('p.site_id', 'is', null), eb('p.site_id', '=', r.site_id)]))
         .orderBy('p.name').limit(5000).execute();
       const pending = await this.pendingStock(trx, r.warehouse_id);
       return rows.map((p) => ({
-        id: p.id, code: p.code, barcode: p.barcode, name: p.name, kind: p.kind, unit: p.unit, category: p.category, vatRate: n(p.vatRate),
+        id: p.id, code: p.code, barcode: p.barcode, name: p.name, kind: p.kind, unit: p.unit, category: p.category, categoryId: p.categoryId, vatRate: n(p.vatRate),
+        photo: p.photoAt ? `/company/products/${p.id}/photo?v=${new Date(p.photoAt).getTime()}` : null,
         price: franc(n(p.salePrice) * (1 + n(p.vatRate) / 100)),
         stock: p.kind === 'good' && p.trackStock ? round3(n(p.stock) - (pending.get(p.id) ?? 0)) : null,
       }));
@@ -504,14 +508,16 @@ export class PosService {
 
       // 3. Écriture récapitulative : un débit (ou crédit) par compte de trésorerie, ventes HT par nature et TVA nettes.
       const sales = await trx.selectFrom('pos_order_line as l').innerJoin('pos_order as o', (j) => j.onRef('o.id', '=', 'l.order_id').onRef('o.company_id', '=', 'l.company_id'))
-        .select(['l.product_kind', 'l.vat_rate', sql<string>`sum(CASE WHEN o.type = 'sale' THEN l.total_ht ELSE -l.total_ht END)`.as('ht'), sql<string>`sum(CASE WHEN o.type = 'sale' THEN l.total_vat ELSE -l.total_vat END)`.as('vat')])
-        .where('o.session_id', '=', id).groupBy(['l.product_kind', 'l.vat_rate']).execute();
+        .innerJoin('product as p', (j) => j.onRef('p.id', '=', 'l.product_id').onRef('p.company_id', '=', 'l.company_id'))
+        .leftJoin('product_category as c', (j) => j.onRef('c.id', '=', 'p.category_id').onRef('c.company_id', '=', 'p.company_id'))
+        .select(['l.product_kind', 'c.sales_account', 'l.vat_rate', sql<string>`sum(CASE WHEN o.type = 'sale' THEN l.total_ht ELSE -l.total_ht END)`.as('ht'), sql<string>`sum(CASE WHEN o.type = 'sale' THEN l.total_vat ELSE -l.total_vat END)`.as('vat')])
+        .where('o.session_id', '=', id).groupBy(['l.product_kind', 'c.sales_account', 'l.vat_rate']).execute();
       const side = (v: number) => (v >= 0 ? { debit: v } : { credit: -v });
       const lines: LineInput[] = [];
       for (const a of accounts) { const x = byAccount.get(a.id)!; lines.push({ account: a.ledger_code, label: `${label} — ${x.names.join(', ')}`, ...side(x.net) }); }
       const revenue = new Map<string, number>(); const vat = new Map<number, number>();
       for (const l of sales) {
-        const acc = l.product_kind === 'service' ? ACCOUNTS.salesServices : ACCOUNTS.salesGoods;
+        const acc = salesAccount({ sales_account: l.sales_account, kind: l.product_kind });
         revenue.set(acc, (revenue.get(acc) ?? 0) + n(l.ht));
         vat.set(n(l.vat_rate), (vat.get(n(l.vat_rate)) ?? 0) + n(l.vat));
       }
@@ -567,6 +573,29 @@ export class PosService {
         .returning('id').executeTakeFirstOrThrow();
       await this.audit.tenant(trx, t.ctx, { action: 'pos.cash_move', entityType: 'pos_session', entityId: sessionId, data: { number: s.number, direction: input.direction, category: input.category, amount: input.amount, reason: input.reason } });
       return { id: m.id };
+    });
+  }
+
+  // ================================================================== réglages
+  /** Les caissiers peuvent-ils créer des articles depuis la caisse ? (droit products.create du rôle standard Caissier) */
+  async settings(t: TenantInfo) {
+    return this.db.tenant(t.ctx, async (trx) => {
+      const r = await trx.selectFrom('role').select('permissions').where('is_system', '=', true).where('key', '=', 'cashier').executeTakeFirst();
+      return { cashierCreatesProducts: !!r?.permissions.includes('products.create') };
+    });
+  }
+
+  async setSettings(t: TenantInfo, input: { cashierCreatesProducts: boolean }) {
+    return this.db.tenant(t.ctx, async (trx) => {
+      const r = await trx.selectFrom('role').select(['id', 'permissions']).where('is_system', '=', true).where('key', '=', 'cashier').executeTakeFirst();
+      if (!r) throw notFound('Rôle Caissier');
+      const has = r.permissions.includes('products.create');
+      if (has !== input.cashierCreatesProducts) {
+        const permissions = input.cashierCreatesProducts ? [...r.permissions, 'products.create'].sort() : r.permissions.filter((p) => p !== 'products.create');
+        await trx.updateTable('role').set({ permissions, updated_at: new Date() }).where('id', '=', r.id).execute();
+        await this.audit.tenant(trx, t.ctx, { action: 'pos.settings_updated', entityType: 'role', entityId: r.id, data: { cashierCreatesProducts: input.cashierCreatesProducts } });
+      }
+      return { cashierCreatesProducts: input.cashierCreatesProducts };
     });
   }
 

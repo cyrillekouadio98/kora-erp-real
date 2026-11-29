@@ -8,7 +8,7 @@ import { api, ApiError } from '@/lib/api';
  * Le catalogue, les moyens de paiement et le dernier numéro de ticket de la caisse sont gardés aussi.
  */
 const DB = 'kora-pos';
-const VERSION = 1;
+const VERSION = 2;
 
 export interface QueuedOrder { clientUuid: string; sessionId: string; configId: string; order: any; ticket: any; createdAt: string; error?: { code: string; message: string } | null }
 
@@ -20,6 +20,7 @@ function open(): Promise<IDBDatabase> {
       const db = req.result;
       if (!db.objectStoreNames.contains('queue')) db.createObjectStore('queue', { keyPath: 'clientUuid' });
       if (!db.objectStoreNames.contains('kits')) db.createObjectStore('kits', { keyPath: 'configId' });
+      if (!db.objectStoreNames.contains('products')) db.createObjectStore('products', { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -42,6 +43,14 @@ export async function queueAll(): Promise<QueuedOrder[]> {
   try { return ((await tx<QueuedOrder[]>('queue', 'readonly', (s) => s.getAll())) ?? []).sort((a, b) => a.createdAt.localeCompare(b.createdAt)); } catch { return []; }
 }
 
+/** Article créé hors ligne (formulaire « Nouvel article ») : envoyé avant les ventes qui l'utilisent. */
+export interface QueuedProduct { id: string; body: any; photo?: string | null; name: string; createdAt: string; error?: { code: string; message: string } | null }
+export const productQueueAdd = (p: QueuedProduct) => tx('products', 'readwrite', (s) => { s.put(p); });
+const productQueueRemove = (id: string) => tx('products', 'readwrite', (s) => { s.delete(id); });
+export async function productQueueAll(): Promise<QueuedProduct[]> {
+  try { return ((await tx<QueuedProduct[]>('products', 'readonly', (s) => s.getAll())) ?? []).sort((a, b) => a.createdAt.localeCompare(b.createdAt)); } catch { return []; }
+}
+
 export interface Kit { configId: string; kit: any; catalog: any[]; customers: any[]; lastSeq: number; savedAt: string }
 export const kitSave = (k: Kit) => tx('kits', 'readwrite', (s) => { s.put(k); }).catch(() => undefined);
 export async function kitGet(configId: string): Promise<Kit | undefined> {
@@ -61,12 +70,23 @@ export function newUuid(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-let syncing: Promise<{ sent: number; failed: QueuedOrder[] }> | null = null;
+let syncing: Promise<{ sent: number; failed: QueuedOrder[]; failedProducts: QueuedProduct[] }> | null = null;
 /** Envoie la file d'attente ; une vente refusée (et non perdue de réseau) reste à régulariser, avec son motif. */
-export function syncQueue(): Promise<{ sent: number; failed: QueuedOrder[] }> {
+export function syncQueue(): Promise<{ sent: number; failed: QueuedOrder[]; failedProducts: QueuedProduct[] }> {
   if (syncing) return syncing;
   syncing = (async () => {
     let sent = 0;
+    // Les articles d'abord : une vente hors ligne peut porter sur un article créé hors ligne.
+    for (const p of await productQueueAll()) {
+      try {
+        await api('/company/products/quick', { body: p.body });
+        if (p.photo) await api(`/company/products/${p.id}/photo`, { method: 'PUT', body: { photo: p.photo } }).catch(() => undefined);
+        await productQueueRemove(p.id);
+      } catch (e) {
+        if (isOffline(e)) throw e;
+        await productQueueAdd({ ...p, error: { code: (e as ApiError).code, message: (e as ApiError).message } });
+      }
+    }
     const all = await queueAll();
     for (let i = 0; i < all.length; i += 50) {
       const batch = all.slice(i, i + 50);
@@ -79,7 +99,7 @@ export function syncQueue(): Promise<{ sent: number; failed: QueuedOrder[] }> {
         else { await queueRemove(x.clientUuid); sent++; }
       }
     }
-    return { sent, failed: (await queueAll()).filter((q) => q.error) };
+    return { sent, failed: (await queueAll()).filter((q) => q.error), failedProducts: (await productQueueAll()).filter((p) => p.error) };
   })().finally(() => { syncing = null; });
   return syncing;
 }

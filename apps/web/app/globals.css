@@ -808,3 +808,37 @@ table.import-map .req { color: var(--crit); }
   .pos-method { grid-template-columns: 1fr 1fr; }
   .pos-method > :last-child { grid-column: 1 / -1; }
 }
+
+/* ---------- Caisse : écran « Nouvel article » (téléphone d'abord) ---------- */
+.np-screen { position: fixed; inset: 0; z-index: 60; background: var(--bg, var(--surface-2)); display: flex; flex-direction: column; }
+.np-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.np-head h1 { margin: 0; font-size: 19px; }
+.np-back { width: 44px; height: 44px; flex: none; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 20px; cursor: pointer; color: var(--ink); }
+.np-ref { margin-left: auto; flex: none; font-variant-numeric: tabular-nums; }
+.np-body { flex: 1; overflow: auto; padding: 16px; display: grid; gap: 14px; align-content: start; width: 100%; max-width: 560px; margin: 0 auto; }
+.np-input { min-height: 44px; font-size: 16px; }
+.np-price { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.np-tap { min-height: 44px; min-width: 44px; justify-content: center; }
+.np-field { border: 0; padding: 0; margin: 0; }
+.np-field legend { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+.np-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.np-pill { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 600; cursor: pointer; }
+.np-pill[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.np-pill.add { border-style: dashed; color: var(--accent); }
+.np-link { justify-self: start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 600; text-decoration: underline; cursor: pointer; }
+.np-photo { display: grid; gap: 8px; justify-items: start; }
+.np-photo img { width: 120px; height: 120px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); }
+.np-stock { padding: 14px; }
+.np-qty { display: grid; grid-template-columns: 52px 1fr 52px; gap: 8px; }
+.np-qty input { text-align: center; font-size: 18px; font-weight: 700; }
+.np-switch { position: relative; width: 56px; height: 32px; flex: none; border-radius: 999px; border: 0; background: var(--line); cursor: pointer; padding: 0; }
+.np-switch span { position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .15s; }
+.np-switch[aria-checked="true"] { background: var(--accent); }
+.np-switch[aria-checked="true"] span { transform: translateX(24px); }
+.np-switch::before { content: ''; position: absolute; inset: -6px; }
+.np-more { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.np-more-head { width: 100%; min-height: 48px; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; border: 0; background: none; font-weight: 600; font-size: 15px; color: var(--ink); cursor: pointer; }
+.np-more-body { display: grid; gap: 12px; padding: 0 14px 14px; }
+.np-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); }
+.np-foot .btn { font-size: 15px; }
+@media (min-width: 700px) { .np-foot { padding-left: max(16px, calc(50% - 264px)); padding-right: max(16px, calc(50% - 264px)); } }

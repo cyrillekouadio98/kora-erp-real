@@ -135,9 +135,18 @@ export interface ProductTable {
   vat_rate: ColumnType<string, number | string | undefined, number | string>; archived_at: TsNullable; created_by: string | null; created_at: Generated<Date>; updated_at: Generated<Date>;
   track_lots: Generated<boolean>; track_stock: Generated<boolean>; barcode: ColumnType<string | null, string | null | undefined, string | null>; min_stock: ColumnType<string | null, number | string | null | undefined, number | string | null>;
   stock_qty: NumDefault; stock_value: NumDefault; avg_cost: NumDefault; site_id: ColumnType<string | null, string | null | undefined, string | null>;
-  /** Catégorie (onglet de la grille de la caisse). */
-  category: ColumnType<string | null, string | null | undefined, string | null>;
+  /** Catégorie : valeurs par défaut (TVA, unité, comptes) et onglet de la grille de la caisse. */
+  category_id: ColumnType<string | null, string | null | undefined, string | null>;
+  /** Fournisseur habituel (réapprovisionnement). */
+  supplier_id: ColumnType<string | null, string | null | undefined, string | null>;
+  /** Proposé à la caisse. */
+  pos_available: Generated<boolean>;
 }
+export interface ProductCategoryTable {
+  company_id: string; id: Generated<string>; name: string; kind: Generated<'good' | 'service'>; vat_rate: ColumnType<string, number | string | undefined, number | string>;
+  unit: Generated<string>; sales_account: Generated<string>; purchase_account: Generated<string>; position: Generated<number>; archived_at: TsNullable; created_at: Generated<Date>;
+}
+export interface ProductPhotoTable { company_id: string; product_id: string; mime: string; data: Buffer; updated_at: Generated<Date>; }
 export type SalesDocType = 'quote' | 'order' | 'invoice' | 'credit_note';
 export type SalesDocStatus = 'draft' | 'sent' | 'accepted' | 'refused' | 'ordered' | 'invoiced' | 'confirmed' | 'cancelled' | 'issued' | 'partially_paid' | 'paid' | 'credited';
 type NumDefault = ColumnType<string, number | string | undefined, number | string>;
@@ -371,7 +380,7 @@ export interface DB {
   subscription_event: SubscriptionEventTable; platform_invoice: PlatformInvoiceTable; platform_payment: PlatformPaymentTable;
   payment_webhook_event: PaymentWebhookEventTable; notification: NotificationTable; support_access_grant: SupportAccessGrantTable;
   audit_log: AuditLogTable; numbering_sequence: NumberingSequenceTable; outbox_event: OutboxEventTable; contact: ContactTable;
-  pos_config: PosConfigTable; pos_session: PosSessionTable; payment_method: PaymentMethodTable; pos_config_payment_method: PosConfigPaymentMethodTable; pos_order: PosOrderTable; pos_order_line: PosOrderLineTable; pos_payment: PosPaymentTable; pos_cash_move: PosCashMoveTable; pos_pin: PosPinTable; company_formation: CompanyFormationTable; company_formation_step: CompanyFormationStepTable;
+  pos_config: PosConfigTable; pos_session: PosSessionTable; payment_method: PaymentMethodTable; pos_config_payment_method: PosConfigPaymentMethodTable; pos_order: PosOrderTable; pos_order_line: PosOrderLineTable; pos_payment: PosPaymentTable; pos_cash_move: PosCashMoveTable; pos_pin: PosPinTable; product_category: ProductCategoryTable; product_photo: ProductPhotoTable; company_formation: CompanyFormationTable; company_formation_step: CompanyFormationStepTable;
   product: ProductTable; sales_document: SalesDocumentTable; sales_document_line: SalesDocumentLineTable; sales_payment: SalesPaymentTable; sales_reminder: SalesReminderTable;
   purchase_document: PurchaseDocumentTable; purchase_document_line: PurchaseDocumentLineTable; purchase_payment: PurchasePaymentTable;
   treasury_account: TreasuryAccountTable; treasury_movement: TreasuryMovementTable;

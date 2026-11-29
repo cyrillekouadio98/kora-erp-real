@@ -1,4 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import { randomBytes } from 'crypto';
+import type { Response } from 'express';
+import { parseImage } from '../../common/images';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { OPENING_COUNTERPARTS } from '../accounting/accounting.service';
@@ -31,9 +34,41 @@ const ProductSchema = z.object({
   /** Site de l'article (null = tous les sites). */
   siteId: z.string().uuid({ message: 'Site inconnu' }).nullable().optional(),
   barcode: z.string().trim().max(40).regex(/^[A-Za-z0-9._-]*$/, { message: 'Code-barres : chiffres et lettres uniquement, sans espace' }).transform((v) => v || null).nullable().optional(),
-  /** Catégorie : onglet de la grille de la caisse. */
-  category: z.string().trim().max(40, { message: 'Catégorie : 40 caractères au plus' }).transform((v) => v || null).nullable().optional(),
+  /** Catégorie : valeurs par défaut et onglet de la grille de la caisse. */
+  categoryId: z.string().uuid({ message: 'Catégorie inconnue' }).nullable().optional(),
+  /** Fournisseur habituel. */
+  supplierId: z.string().uuid({ message: 'Fournisseur inconnu' }).nullable().optional(),
+  /** Proposé à la caisse. */
+  posAvailable: z.boolean().optional(),
 }).strict();
+
+/**
+ * Création simplifiée depuis la caisse (téléphone) : nom, prix TTC entier, catégorie, code-barres, stock initial.
+ * L'identifiant vient de l'appareil : un article créé hors ligne puis renvoyé n'est créé qu'une fois.
+ */
+export const QuickProductSchema = z.object({
+  id: z.string().uuid({ message: 'Identifiant invalide' }),
+  name: z.string().trim().min(2, { message: 'Le nom doit contenir au moins 2 caractères' }).max(160, { message: 'Le nom : 160 caractères au plus' }),
+  priceTtc: z.coerce.number().int({ message: 'Le prix est un nombre entier de francs' }).min(0, { message: 'Le prix ne peut pas être négatif' }).max(1e12),
+  categoryId: z.string().uuid({ message: 'Catégorie inconnue' }).nullable().optional(),
+  barcode: z.string().trim().max(40).regex(/^[A-Za-z0-9._-]*$/, { message: 'Code-barres : chiffres et lettres uniquement, sans espace' }).transform((v) => v || null).nullable().optional(),
+  trackStock: z.boolean().default(true),
+  openingQty: z.coerce.number().min(0, { message: 'La quantité ne peut pas être négative' }).max(1e9).optional(),
+  /** Caisse d'où l'article est créé : son entrepôt reçoit le stock initial et son site l'article. */
+  configId: z.string().uuid({ message: 'Caisse inconnue' }).nullable().optional(),
+  purchasePrice: money.nullable().optional(),
+  supplierId: z.string().uuid({ message: 'Fournisseur inconnu' }).nullable().optional(),
+  unit: z.string().trim().min(1).max(20).optional(),
+  minStock: z.coerce.number().min(0).max(1e9).nullable().optional(),
+  trackLots: z.boolean().optional(),
+  vatRate: z.coerce.number().refine((v) => VAT_RATES.includes(v), { message: 'Taux de TVA : 18 %, 9 % ou 0 %' }).optional(),
+}).strict();
+
+/** Clé de contrôle EAN-13 des 12 premiers chiffres. */
+export function ean13Check(d12: string) {
+  const sum = [...d12].reduce((a, c, i) => a + Number(c) * (i % 2 ? 3 : 1), 0);
+  return String((10 - (sum % 10)) % 10);
+}
 
 /** Stock initial saisi avec l'article (quantité, coût unitaire HT, entrepôt). */
 const OpeningStockSchema = z.object({
@@ -46,12 +81,13 @@ const OpeningStockSchema = z.object({
   date: isoDate.optional(),
 }).strict();
 
-const COLUMNS = { kind: 'kind', name: 'name', description: 'description', unit: 'unit', salePrice: 'sale_price', purchasePrice: 'purchase_price', vatRate: 'vat_rate', barcode: 'barcode', siteId: 'site_id', category: 'category' } as const;
+const COLUMNS = { kind: 'kind', name: 'name', description: 'description', unit: 'unit', salePrice: 'sale_price', purchasePrice: 'purchase_price', vatRate: 'vat_rate', barcode: 'barcode', siteId: 'site_id', categoryId: 'category_id', supplierId: 'supplier_id', posAvailable: 'pos_available' } as const;
 const SELECT = ['id', 'code', 'kind', 'name', 'description', 'unit', 'sale_price as salePrice', 'purchase_price as purchasePrice', 'vat_rate as vatRate', 'archived_at as archivedAt',
-  'track_stock as trackStock', 'track_lots as trackLots', 'stock_qty as stockQty', 'barcode', 'site_id as siteId', 'category'] as const;
+  'track_stock as trackStock', 'track_lots as trackLots', 'stock_qty as stockQty', 'barcode', 'site_id as siteId', 'category_id as categoryId', 'supplier_id as supplierId', 'pos_available as posAvailable', 'min_stock as minStock'] as const;
 
-const toNumbers = <T extends { salePrice: string; purchasePrice: string | null; vatRate: string; stockQty: string }>(p: T) =>
-  ({ ...p, salePrice: Number(p.salePrice), purchasePrice: p.purchasePrice === null ? null : Number(p.purchasePrice), vatRate: Number(p.vatRate), stockQty: Number(p.stockQty) });
+const toNumbers = <T extends { salePrice: string; purchasePrice: string | null; vatRate: string; stockQty: string; minStock?: string | null }>(p: T) =>
+  ({ ...p, salePrice: Number(p.salePrice), purchasePrice: p.purchasePrice === null ? null : Number(p.purchasePrice), vatRate: Number(p.vatRate), stockQty: Number(p.stockQty),
+    minStock: p.minStock == null ? null : Number(p.minStock) });
 
 @ApiTags('Articles')
 @Controller('company/products')
@@ -82,6 +118,23 @@ export class ProductsController {
     if (other) throw conflict(`Le code-barres ${barcode} est déjà celui de ${other.code} « ${other.name} ».`, 'barcode_taken');
   }
 
+  /** Catégorie active de l'entreprise (ses valeurs par défaut s'appliquent à la création). */
+  private async category(trx: TenantTrx, id: string | null | undefined) {
+    if (!id) return null;
+    const c = await trx.selectFrom('product_category').selectAll().where('id', '=', id).executeTakeFirst();
+    if (!c || c.archived_at) throw badRequest('Catégorie introuvable ou archivée.', undefined, 'unknown_category');
+    return c;
+  }
+
+  private async assertSupplier(trx: TenantTrx, id: string | null | undefined) {
+    if (!id) return;
+    const c = await trx.selectFrom('contact').select(['kind', 'archived_at']).where('id', '=', id).executeTakeFirst();
+    if (!c || c.archived_at || c.kind === 'customer') throw badRequest('Fournisseur introuvable ou archivé.', undefined, 'unknown_supplier');
+  }
+
+  /** Photo de chaque article (adresse versionnée, null sans photo). */
+  static photoUrl(id: string, at: Date | string | null | undefined) { return at ? `/company/products/${id}/photo?v=${new Date(at).getTime()}` : null; }
+
   /** Code que recevra le prochain article (aperçu du formulaire, rien n'est réservé). */
   @Permission('products.read') @AllowWhenReadOnly()
   @Get('next-code')
@@ -89,6 +142,113 @@ export class ProductsController {
     return this.db.tenant(t.ctx, async (trx) => {
       const seq = await this.codeSequence(trx, siteId && isUuid(siteId) ? siteId : null);
       return { code: await peekNumber(trx, seq.docType, seq.prefix) };
+    });
+  }
+
+  /** Article d'un code-barres (scan en caisse) : connu, ou introuvable (proposer de le créer). */
+  @Permission('products.read') @AllowWhenReadOnly()
+  @Get('lookup')
+  lookup(@Tenant() t: TenantInfo, @Query('barcode') barcode?: string) {
+    const code = String(barcode ?? '').trim().slice(0, 40);
+    if (!code) throw badRequest('Indiquez le code-barres.', undefined, 'barcode_required');
+    return this.db.tenant(t.ctx, async (trx) => {
+      const p = await trx.selectFrom('product').select(SELECT).where('barcode', '=', code).executeTakeFirst();
+      return { barcode: code, product: p ? toNumbers(p) : null };
+    });
+  }
+
+  /**
+   * Code-barres interne libre : EAN-13 commençant par 20 (plage GS1 réservée à l'usage interne, jamais
+   * celle d'un produit du commerce), unique dans l'entreprise. Rien n'est réservé : l'unicité est revérifiée à l'enregistrement.
+   */
+  @Permission('products.create') @AllowWhenReadOnly()
+  @Get('new-barcode')
+  newBarcode(@Tenant() t: TenantInfo) {
+    return this.db.tenant(t.ctx, async (trx) => {
+      for (;;) {
+        const d12 = `20${Array.from(randomBytes(10), (b) => String(b % 10)).join('')}`;
+        const code = d12 + ean13Check(d12);
+        if (!(await trx.selectFrom('product').select('id').where('barcode', '=', code).executeTakeFirst())) return { barcode: code };
+      }
+    });
+  }
+
+  /**
+   * Nouvel article depuis la caisse. Valeurs héritées de la catégorie : nature, TVA, unité (et comptes, à la
+   * comptabilisation) ; le prix TTC saisi devient un prix HT ; le coût est le prix d'achat s'il est donné.
+   * La quantité en stock entre comme stock initial dans l'entrepôt de la caisse.
+   */
+  @Permission('products.create')
+  @Post('quick')
+  quick(@Tenant() t: TenantInfo, @Body() body: unknown) {
+    const input = parse(QuickProductSchema, body);
+    return this.db.tenant(t.ctx, async (trx) => {
+      const existing = await trx.selectFrom('product').select(SELECT).where('id', '=', input.id).executeTakeFirst();
+      if (existing) return { ...toNumbers(existing), duplicate: true };
+      const cat = await this.category(trx, input.categoryId);
+      await this.assertBarcodeFree(trx, input.barcode);
+      await this.assertSupplier(trx, input.supplierId);
+      const kind = cat?.kind ?? 'good';
+      const vatRate = input.vatRate ?? (cat ? Number(cat.vat_rate) : 18);
+      const trackStock = kind === 'good' && input.trackStock;
+      const qty = input.openingQty ?? 0;
+      if (qty > 0 && !trackStock) throw badRequest(kind === 'service' ? 'Un service ne se stocke pas.' : 'Activez « Suivre le stock » pour saisir une quantité.', undefined, 'not_tracked');
+      if (input.trackLots) {
+        if (!t.features.has('stock_lots')) throw forbidden("Le suivi par lots n'est pas activé pour votre entreprise.", 'feature_not_enabled');
+        if (!trackStock) throw badRequest('Seule une marchandise suivie en stock peut être suivie par lots.', undefined, 'not_tracked');
+        if (qty > 0) throw badRequest("Un article suivi par lots entre en stock avec son numéro de lot : enregistrez la quantité par une réception.", undefined, 'lot_required');
+      }
+      let siteId: string | null = null, warehouseId: string | null = null;
+      if (input.configId) {
+        const c = await trx.selectFrom('pos_config').select(['site_id', 'warehouse_id']).where('id', '=', input.configId).executeTakeFirst();
+        if (!c) throw badRequest('Caisse introuvable.', undefined, 'unknown_register');
+        assertSiteAccess(t, c.site_id);
+        const multiSite = Number((await trx.selectFrom('site').select((eb) => eb.fn.countAll<string>().as('n')).where('archived_at', 'is', null).executeTakeFirstOrThrow()).n) > 1;
+        siteId = multiSite ? c.site_id : null;
+        warehouseId = c.warehouse_id;
+      }
+      const code = await this.nextCode(trx, t, siteId);
+      // Prix HT au centime : recalculé TTC et arrondi au franc, il redonne exactement le prix saisi.
+      const salePrice = Math.round((input.priceTtc / (1 + vatRate / 100)) * 100) / 100;
+      const p = await trx.insertInto('product').values({
+        company_id: t.companyId, id: input.id, code, kind, name: input.name, unit: input.unit ?? cat?.unit ?? 'Unité', sale_price: salePrice, purchase_price: input.purchasePrice ?? null,
+        vat_rate: vatRate, barcode: input.barcode ?? null, site_id: siteId, category_id: cat?.id ?? null, supplier_id: input.supplierId ?? null, pos_available: true,
+        track_stock: trackStock, track_lots: !!input.trackLots, min_stock: input.minStock ?? null, created_by: t.ctx.userId, description: null, archived_at: null,
+      }).returning('id').executeTakeFirstOrThrow();
+      await this.audit.tenant(trx, t.ctx, { action: 'product.created', entityType: 'product', entityId: p.id, data: { code, name: input.name, priceTtc: input.priceTtc, category: cat?.name ?? null, source: 'pos' } });
+      if (qty > 0) await this.stock.recordOpening(trx, t, p.id, { quantity: qty, unitCost: input.purchasePrice ?? 0, warehouseId });
+      return { ...toNumbers(await trx.selectFrom('product').select(SELECT).where('id', '=', p.id).executeTakeFirstOrThrow()), category: cat?.name ?? null, duplicate: false };
+    });
+  }
+
+  @Permission('products.read') @AllowWhenReadOnly()
+  @Get(':id/photo')
+  async photo(@Tenant() t: TenantInfo, @Param('id') id: string, @Res() res: Response) {
+    if (!isUuid(id)) throw notFound('Photo');
+    const ph = await this.db.tenant(t.ctx, (trx) => trx.selectFrom('product_photo').select(['mime', 'data']).where('product_id', '=', id).executeTakeFirst());
+    if (!ph) throw notFound('Photo');
+    res.setHeader('Content-Type', ph.mime);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    res.send(ph.data);
+  }
+
+  /** Photo de l'article (déjà réduite par le téléphone) ; null la retire. */
+  @Permission('products.create')
+  @Put(':id/photo')
+  setPhoto(@Tenant() t: TenantInfo, @Param('id') id: string, @Body() body: unknown) {
+    if (!isUuid(id)) throw notFound('Article');
+    const { photo } = parse(z.object({ photo: z.string().max(420_000, { message: 'Photo trop lourde' }).nullable() }).strict(), body);
+    return this.db.tenant(t.ctx, async (trx) => {
+      const p = await trx.selectFrom('product').select(['id', 'code']).where('id', '=', id).executeTakeFirst();
+      if (!p) throw notFound('Article');
+      if (photo) {
+        const { mime, data } = parseImage(photo);
+        await trx.insertInto('product_photo').values({ company_id: t.companyId, product_id: id, mime, data })
+          .onConflict((oc) => oc.columns(['company_id', 'product_id']).doUpdateSet({ mime, data, updated_at: new Date() })).execute();
+      } else await trx.deleteFrom('product_photo').where('product_id', '=', id).execute();
+      await this.audit.tenant(trx, t.ctx, { action: photo ? 'product.photo_updated' : 'product.photo_removed', entityType: 'product', entityId: id, data: { code: p.code } });
+      const ph = await trx.selectFrom('product_photo').select('updated_at').where('product_id', '=', id).executeTakeFirst();
+      return { photo: ProductsController.photoUrl(id, ph?.updated_at) };
     });
   }
 
@@ -179,6 +339,8 @@ export class ProductsController {
     }
     return this.db.tenant(t.ctx, async (trx) => {
       await this.assertBarcodeFree(trx, input.barcode);
+      await this.category(trx, input.categoryId);
+      await this.assertSupplier(trx, input.supplierId);
       // Site : celui choisi ; à défaut, celui de l'entrepôt qui reçoit le stock initial ; sans stock, tous les sites.
       const wh = openingStock ? await this.stock.warehouseFor(trx, t, openingStock.warehouseId, input.siteId ?? undefined) : null;
       // Une entreprise à un seul site n'a que des articles communs.
@@ -213,6 +375,8 @@ export class ProductsController {
       if (!before) throw notFound('Article');
       if (before.archived_at) throw conflict('Cet article est archivé : restaurez-le avant de le modifier.', 'product_archived');
       await this.assertBarcodeFree(trx, input.barcode, id);
+      if (input.categoryId) await this.category(trx, input.categoryId);
+      if (input.supplierId) await this.assertSupplier(trx, input.supplierId);
       if (input.siteId !== undefined) await this.assertSite(trx, t, input.siteId);
       const patch: Record<string, unknown> = {};
       for (const [k, col] of Object.entries(COLUMNS)) if ((input as any)[k] !== undefined) patch[col] = (input as any)[k];

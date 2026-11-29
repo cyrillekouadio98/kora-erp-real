@@ -30,6 +30,8 @@ export class RestockController {
         .distinctOn('l.product_id').where('l.product_id', 'in', ids).where('d.status', '!=', 'draft').where('c.archived_at', 'is', null)
         .orderBy('l.product_id').orderBy('d.issue_date', 'desc').orderBy(sql`d.created_at`, 'desc').execute() : [];
       const suppliers = await trx.selectFrom('contact').select(['id', 'code', 'name']).where('kind', '!=', 'customer').where('archived_at', 'is', null).orderBy('name').execute();
+      // Fournisseur habituel de la fiche article, à défaut celui du dernier achat.
+      const usual = new Map(ids.length ? (await trx.selectFrom('product').select(['id', 'supplier_id']).where('id', 'in', ids).where('supplier_id', 'is not', null).execute()).map((p) => [p.id, p.supplier_id!]) : []);
       return {
         warehouses: overview.warehouses, suppliers,
         items: items.map((i: any) => {
@@ -37,7 +39,7 @@ export class RestockController {
           // Dernier prix ramené à l'unité de stock (achat au sac : prix du sac ÷ coefficient).
           const lastPrice = l ? Math.round(Number(l.unit_price) / Number(l.unit_factor)) : null;
           return { id: i.id, code: i.code, name: i.name, unit: i.unit, vatRate: i.vatRate, quantity: i.quantity, reserved: i.reserved, incoming: i.incoming, forecast: i.forecast, minStock: i.minStock,
-            suggested: i.suggested, supplierId: l?.contact_id ?? null, supplier: l?.supplier ?? null, lastPurchase: l?.issue_date ?? null, unitPrice: lastPrice ?? i.purchasePrice ?? i.avgCost ?? 0 };
+            suggested: i.suggested, ...(() => { const u = usual.get(i.id); const sup = u ? suppliers.find((x) => x.id === u) : undefined; return sup ? { supplierId: sup.id, supplier: sup.name } : { supplierId: l?.contact_id ?? null, supplier: l?.supplier ?? null }; })(), lastPurchase: l?.issue_date ?? null, unitPrice: lastPrice ?? i.purchasePrice ?? i.avgCost ?? 0 };
         }),
       };
     });

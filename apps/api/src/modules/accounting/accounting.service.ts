@@ -43,6 +43,9 @@ const INCOME_HEADINGS: Record<string, string> = {
   '77': 'Revenus financiers', '78': 'Transferts de charges', '79': 'Reprises de provisions', '89': 'Impôts sur le résultat',
 };
 
+/** Compte de vente d'une ligne : celui de la catégorie de l'article, sinon 706 pour un service et 701 pour le reste. */
+export const salesAccount = (l: { sales_account?: string | null; kind?: string | null }) => l.sales_account ?? (l.kind === 'service' ? ACCOUNTS.salesServices : ACCOUNTS.salesGoods);
+
 export interface LineInput { account: string; contactId?: string | null; label: string; debit?: number; credit?: number }
 interface EntryInput { journal: string; date: string; label: string; reference?: string | null; sourceType: EntrySource; sourceId?: string | null; reversalOf?: string | null; lines: LineInput[] }
 
@@ -156,7 +159,8 @@ export class AccountingService {
     const d = await trx.selectFrom('sales_document').selectAll().where('id', '=', documentId).executeTakeFirstOrThrow();
     if (d.type === 'quote' || d.type === 'order' || d.status === 'draft') return;
     const lines = await trx.selectFrom('sales_document_line as l').leftJoin('product as p', (j) => j.onRef('p.id', '=', 'l.product_id').onRef('p.company_id', '=', 'l.company_id'))
-      .select(['l.total_ht', 'l.total_vat', 'l.vat_rate', 'p.kind']).where('l.document_id', '=', documentId).execute();
+      .leftJoin('product_category as c', (j) => j.onRef('c.id', '=', 'p.category_id').onRef('c.company_id', '=', 'p.company_id'))
+      .select(['l.total_ht', 'l.total_vat', 'l.vat_rate', 'p.kind', 'c.sales_account']).where('l.document_id', '=', documentId).execute();
     const customer = (d.customer as any)?.name ?? 'Client';
     const label = `${d.type === 'credit_note' ? 'Avoir' : 'Facture'} ${d.number} — ${customer}`;
     // Un avoir passe la même écriture en sens inverse.
@@ -164,7 +168,7 @@ export class AccountingService {
     const side = (amount: number, normal: 'debit' | 'credit') => ((normal === 'debit') !== flip ? { debit: amount } : { credit: amount });
     const out: LineInput[] = [{ account: ACCOUNTS.customer, contactId: d.contact_id, label, ...side(Number(d.total_ttc), 'debit') }];
     for (const l of lines) {
-      out.push({ account: l.kind === 'service' ? ACCOUNTS.salesServices : ACCOUNTS.salesGoods, label, ...side(Number(l.total_ht), 'credit') });
+      out.push({ account: salesAccount(l), label, ...side(Number(l.total_ht), 'credit') });
       out.push({ account: ACCOUNTS.vatCollected, label: `TVA facturée ${Number(l.vat_rate)} % — ${d.number}`, ...side(Number(l.total_vat), 'credit') });
     }
     await this.postEntry(trx, t, { journal: 'VT', date: d.issue_date, label, sourceType: 'sales_document', sourceId: d.id, lines: out });
@@ -176,11 +180,12 @@ export class AccountingService {
     const d = await trx.selectFrom('purchase_document').selectAll().where('id', '=', documentId).executeTakeFirstOrThrow();
     if (d.type !== 'invoice' || d.status === 'draft') return;
     const lines = await trx.selectFrom('purchase_document_line as l').leftJoin('product as p', (j) => j.onRef('p.id', '=', 'l.product_id').onRef('p.company_id', '=', 'l.company_id'))
-      .select(['l.total_ht', 'l.total_vat', 'l.vat_rate', 'p.kind']).where('l.document_id', '=', documentId).execute();
+      .leftJoin('product_category as c', (j) => j.onRef('c.id', '=', 'p.category_id').onRef('c.company_id', '=', 'p.company_id'))
+      .select(['l.total_ht', 'l.total_vat', 'l.vat_rate', 'p.kind', 'c.purchase_account']).where('l.document_id', '=', documentId).execute();
     const label = `Facture ${d.supplier_ref ? `${d.supplier_ref} ` : ''}(${d.number}) — ${(d.supplier as any)?.name ?? 'Fournisseur'}`;
     const out: LineInput[] = [];
     for (const l of lines) {
-      out.push({ account: l.kind === 'service' ? ACCOUNTS.purchaseServices : ACCOUNTS.purchaseGoods, label, debit: Number(l.total_ht) });
+      out.push({ account: l.purchase_account ?? (l.kind === 'service' ? ACCOUNTS.purchaseServices : ACCOUNTS.purchaseGoods), label, debit: Number(l.total_ht) });
       out.push({ account: ACCOUNTS.vatDeductible, label: `TVA récupérable ${Number(l.vat_rate)} % — ${d.number}`, debit: Number(l.total_vat) });
     }
     out.push({ account: ACCOUNTS.supplier, contactId: d.contact_id, label, credit: Number(d.total_ttc) });

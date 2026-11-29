@@ -9,7 +9,7 @@ import { ImportButton } from '@/components/import';
 import { productsImport } from '@/components/import-configs';
 import { Alert, Field, Pill, useAction } from '@/components/ui';
 
-const EMPTY = { kind: 'good', name: '', description: '', unit: 'unité', salePrice: 0, purchasePrice: '', vatRate: 18, barcode: '', category: '', siteId: 'auto' };
+const EMPTY = { kind: 'good', name: '', description: '', unit: 'unité', salePrice: 0, purchasePrice: '', vatRate: 18, barcode: '', categoryId: '', posAvailable: true, siteId: 'auto' };
 const FIELDS = Object.keys(EMPTY) as (keyof typeof EMPTY)[];
 
 /** Le module s'adapte à l'activité de l'entreprise (fiche entreprise) : libellés, type par défaut, colonnes et champs. */
@@ -38,6 +38,10 @@ export default function ProductsPage() {
   const [archived, setArchived] = useState('false');
   const [edit, setEdit] = useState<any>(null);
   const [nextCode, setNextCode] = useState('');
+  const [categories, setCategories] = useState<any[]>([]);
+  const [catEdit, setCatEdit] = useState<any>(null);
+  const loadCategories = useCallback(() => api<any>('/company/product-categories').then((r) => { setCategories(r.categories); return r; }, () => null), []);
+  useEffect(() => { loadCategories(); }, [loadCategories]);
   const { busy, error, run } = useAction();
   const params = new URLSearchParams({ archived, ...(q.trim() ? { q: q.trim() } : {}) }).toString();
 
@@ -78,7 +82,7 @@ export default function ProductsPage() {
     const body: any = Object.fromEntries(FIELDS.map((k) => [k, edit[k]]));
     body.purchasePrice = body.purchasePrice === '' || body.purchasePrice === null ? null : Number(body.purchasePrice);
     body.barcode = body.barcode?.trim() || null;
-    body.category = body.category?.trim() || null;
+    body.categoryId = body.categoryId || null;
     if (!multiSite) delete body.siteId; else if (body.siteId === 'auto') delete body.siteId; else body.siteId = body.siteId || null;
     if (openingEditable && Number(edit.openingQty) > 0) {
       body.openingStock = { quantity: Number(edit.openingQty), warehouseId: edit.openingWarehouse || null, counterpart: edit.openingCounterpart || DEFAULT_OPENING_COUNTERPART,
@@ -114,6 +118,7 @@ export default function ProductsPage() {
           <p className="small muted" style={{ margin: '4px 0 0' }}>Activité : {ACTIVITIES[activity][0]}{can('settings.read') && <> · <Link href="/app/entreprise">modifier dans la fiche entreprise</Link></>}</p></div>
         {can('products.create') && writable && <div className="row">
           <ImportButton config={productsImport(activity)} onDone={load} />
+          {can('products.update') && <button className="btn" onClick={() => run(async () => { const r = await loadCategories(); setCatEdit({ list: r?.categories ?? [], accounts: r, name: '' }); })}>Catégories</button>}
           <button className="btn primary" onClick={() => setEdit({ ...blank })}>{m.create}</button>
         </div>}
       </div>
@@ -165,8 +170,14 @@ export default function ProductsPage() {
               <label className="field">Code (automatique)
                 <span className="input contact-code">{edit.id ? edit.code : (nextCode || '…')}{!edit.id && <span className="small muted"> attribué à l&apos;enregistrement</span>}</span></label>
               <Field label="Unité" value={edit.unit} onChange={set('unit')} placeholder={m.units} />
-              <Field label="Catégorie (onglet de la caisse)" value={edit.category ?? ''} onChange={set('category')} placeholder="Ex. Boissons" maxLength={40} list="product-categories" />
-              <datalist id="product-categories">{[...new Set((rows ?? []).map((p: any) => p.category).filter(Boolean))].map((c: any) => <option key={c} value={c} />)}</datalist>
+              <label className="field">Catégorie (onglet de la caisse)
+                <select className="input" value={edit.categoryId ?? ''} onChange={(e) => {
+                  const c = categories.find((x) => x.id === e.target.value);
+                  // Nouvel article : la catégorie propose sa TVA et son unité.
+                  setEdit({ ...edit, categoryId: e.target.value, ...(!edit.id && c ? { vatRate: c.vatRate, unit: c.unit } : {}) });
+                }}>
+                  <option value="">Sans catégorie</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+              <label className="row small" style={{ alignSelf: 'end', minHeight: 40 }}><input type="checkbox" checked={edit.posAvailable !== false} onChange={(e) => setEdit({ ...edit, posAvailable: e.target.checked })} /> Proposé à la caisse</label>
               {edit.kind === 'good' && <Field label="Code-barres (scanné à la caisse)" value={edit.barcode ?? ''} onChange={set('barcode')} placeholder="Ex. 6151100000017" pattern="[A-Za-z0-9._\-]*" maxLength={40} />}
               {trade && edit.kind === 'good' && <Field label={m.cost} type="number" min={0} step="any" value={edit.purchasePrice ?? ''} onChange={set('purchasePrice')} />}
               <Field label={edit.kind === 'service' && !services ? 'Prix de vente HT (FCFA)' : m.price} type="number" min={0} step="any" required value={edit.salePrice} onChange={set('salePrice')} />
@@ -219,6 +230,45 @@ export default function ProductsPage() {
             <label className="field">Description<textarea className="input" rows={2} value={edit.description ?? ''} onChange={set('description')} /></label>
             <div className="row"><button className="btn primary" disabled={busy}>Enregistrer</button><button type="button" className="btn" onClick={() => setEdit(null)}>Annuler</button></div>
           </form>
+        </div>
+      )}
+      {catEdit && (
+        <div className="modal-back" onClick={() => setCatEdit(null)}>
+          <div className="modal" style={{ width: 'min(1100px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ margin: 0 }}>Catégories d’articles</h2>
+            <p className="small muted" style={{ margin: 0 }}>Chaque catégorie donne ses valeurs aux articles qu’on y crée (nature, TVA, unité) et ses comptes SYSCOHADA aux ventes et aux achats. Changer une TVA ne modifie pas les articles déjà créés.</p>
+            <Alert>{error}</Alert>
+            <div className="table-wrap"><table style={{ minWidth: 980 }}>
+              <thead><tr><th>Nom</th><th>Nature</th><th>TVA</th><th>Unité</th><th>Compte de vente</th><th>Compte d’achat</th><th className="n">Articles</th><th></th></tr></thead>
+              <tbody>{catEdit.list.map((c: any, i: number) => {
+                const upd = (patch: any) => setCatEdit({ ...catEdit, list: catEdit.list.map((x: any, j: number) => (j === i ? { ...x, ...patch, dirty: true } : x)) });
+                return (
+                  <tr key={c.id}>
+                    <td><input className="input" style={{ minWidth: 150 }} value={c.name} maxLength={40} onChange={(e) => upd({ name: e.target.value })} aria-label="Nom" /></td>
+                    <td><select className="input" style={{ minWidth: 90 }} value={c.kind} onChange={(e) => upd({ kind: e.target.value })} aria-label="Nature"><option value="good">Bien</option><option value="service">Service</option></select></td>
+                    <td><select className="input" style={{ minWidth: 76 }} value={c.vatRate} onChange={(e) => upd({ vatRate: Number(e.target.value) })} aria-label="TVA">{VAT_RATES.map((r) => <option key={r} value={r}>{r} %</option>)}</select></td>
+                    <td><input className="input" style={{ width: 90 }} value={c.unit} maxLength={20} onChange={(e) => upd({ unit: e.target.value })} aria-label="Unité" /></td>
+                    <td><select className="input" value={c.salesAccount} onChange={(e) => upd({ salesAccount: e.target.value })} aria-label="Compte de vente">{Object.entries(catEdit.accounts?.salesAccounts ?? {}).map(([k, v]: any) => <option key={k} value={k}>{k} {v}</option>)}</select></td>
+                    <td><select className="input" value={c.purchaseAccount} onChange={(e) => upd({ purchaseAccount: e.target.value })} aria-label="Compte d’achat">{Object.entries(catEdit.accounts?.purchaseAccounts ?? {}).map(([k, v]: any) => <option key={k} value={k}>{k} {v}</option>)}</select></td>
+                    <td className="n">{c.products}</td>
+                    <td className="n" style={{ whiteSpace: 'nowrap' }}>
+                      {c.dirty && <button className="btn sm primary" disabled={busy} onClick={() => run(async () => {
+                        const r = await api(`/company/product-categories/${c.id}`, { method: 'PATCH', body: { name: c.name, kind: c.kind, vatRate: c.vatRate, unit: c.unit, salesAccount: c.salesAccount, purchaseAccount: c.purchaseAccount } });
+                        setCatEdit({ ...catEdit, list: catEdit.list.map((x: any, j: number) => (j === i ? r : x)) }); loadCategories();
+                      })}>Enregistrer</button>}{' '}
+                      <button className="btn sm" disabled={busy} onClick={() => run(async () => { await api(`/company/product-categories/${c.id}`, { method: 'PATCH', body: { archived: true } }); setCatEdit({ ...catEdit, list: catEdit.list.filter((_: any, j: number) => j !== i) }); loadCategories(); })}>Archiver</button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!catEdit.list.length && <tr><td colSpan={8} className="muted" style={{ textAlign: 'center', padding: 20 }}>Aucune catégorie.</td></tr>}</tbody>
+            </table></div>
+            <form className="row" onSubmit={(e) => { e.preventDefault(); run(async () => { const c = await api('/company/product-categories', { body: { name: catEdit.name } }); setCatEdit({ ...catEdit, list: [...catEdit.list, c], name: '' }); loadCategories(); }); }}>
+              <input className="input" style={{ flex: 1, minWidth: 180 }} value={catEdit.name} maxLength={40} onChange={(e) => setCatEdit({ ...catEdit, name: e.target.value })} placeholder="Nouvelle catégorie (ex. Boissons)" aria-label="Nouvelle catégorie" />
+              <button className="btn" disabled={busy || !catEdit.name.trim()}>Ajouter</button>
+              <button type="button" className="btn" onClick={() => setCatEdit(null)}>Fermer</button>
+            </form>
+          </div>
         </div>
       )}
     </>
