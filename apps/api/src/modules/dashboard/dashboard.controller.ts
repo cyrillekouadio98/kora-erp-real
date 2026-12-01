@@ -18,4 +18,9 @@ export class DashboardController {
     const { months } = parse(z.object({ months: z.coerce.number().int().refine((n) => [3, 6, 12].includes(n), { message: 'Période : 3, 6 ou 12 mois' }).default(12) }), query);
     return this.dashboard.build(t, months);
   }
+
+  /** Pouls du jour de l'écran d'accueil ; chaque bloc suit les permissions de l'utilisateur. */
+  @Permission(null) @AllowWhenReadOnly()
+  @Get('pulse')
+  pulse(@Tenant() t: TenantInfo) { return this.dashboard.pulse(t); }
 }

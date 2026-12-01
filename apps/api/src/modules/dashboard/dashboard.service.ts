@@ -108,7 +108,68 @@ export class DashboardService {
   }
 
   /** Ce qui demande une action, regroupé, du plus urgent au moins urgent. */
-  private async alerts(trx: TenantTrx, t: TenantInfo, can: (perm: string, module?: string) => boolean): Promise<Alert[]> {
+  /**
+   * Pouls du jour (écran d'accueil) : ventes du jour, heure par heure, comparées au même jour de la semaine
+   * dernière à la même heure ; espèces en caisse ; caisses ouvertes ; ce qui demande une action. Chaque bloc
+   * n'apparaît que si l'utilisateur a le droit de le voir (ventes : factures et/ou tickets de caisse).
+   */
+  async pulse(t: TenantInfo) {
+    const can = (perm: string, module?: string) => t.permissions.has(perm) && (!module || (t.entitlements.modules.includes(module) && !t.disabledModules.has(module)));
+    const now = new Date();
+    const day = today();
+    const lastWeek = new Date(now.getTime() - 7 * 86400_000);
+    const lastDay = lastWeek.toISOString().slice(0, 10);
+    const hourNow = now.getUTCHours();
+    const invoices = can('sales.read', 'sales'), pos = can('pos.read', 'sales') && !t.disabledModules.has('pos');
+    return this.db.tenant(t.ctx, async (trx) => {
+      let sales: null | { today: number; lastWeek: number; lastWeekSameTime: number; tickets: number; invoices: number; hourly: number[]; lastWeekHourly: number[] } = null;
+      if (invoices || pos) {
+        const hourly = Array(24).fill(0), lastHourly = Array(24).fill(0);
+        let tickets = 0, docs = 0;
+        // Ventes datées à la minute : validation de la facture (avoirs déduits), heure du ticket (retours déduits).
+        const add = (rows: { d: string; h: string; v: string }[]) => {
+          for (const r of rows) (r.d === day ? hourly : lastHourly)[Number(r.h)] += Number(r.v);
+        };
+        if (invoices) {
+          const rows = await inScope(trx.selectFrom('sales_document').where('type', 'in', ['invoice', 'credit_note']).where('status', 'not in', ['draft', 'cancelled']).where('validated_at', 'is not', null)
+            .where(sql`validated_at::date`, 'in', [day, lastDay])
+            .select([sql<string>`to_char(validated_at, 'YYYY-MM-DD')`.as('d'), sql<string>`extract(hour from validated_at)::int`.as('h'),
+              sql<string>`sum(case when type = 'invoice' then total_ttc else -total_ttc end)`.as('v'), sql<string>`count(*) filter (where type = 'invoice')`.as('n')])
+            .groupBy(['d', 'h']), t, 'site_id').execute();
+          add(rows); docs = rows.filter((r) => r.d === day).reduce((a, r) => a + Number(r.n), 0);
+        }
+        if (pos) {
+          const rows = await inScope(trx.selectFrom('pos_order as o').where(sql`o.sold_at::date`, 'in', [day, lastDay])
+            .select([sql<string>`to_char(o.sold_at, 'YYYY-MM-DD')`.as('d'), sql<string>`extract(hour from o.sold_at)::int`.as('h'),
+              sql<string>`sum(case when o.type = 'sale' then o.total_ttc else -o.total_ttc end)`.as('v'), sql<string>`count(*) filter (where o.type = 'sale')`.as('n')])
+            .groupBy(['d', 'h']), t, 'o.site_id').execute();
+          add(rows); tickets = rows.filter((r) => r.d === day).reduce((a, r) => a + Number(r.n), 0);
+        }
+        const cumul = (xs: number[]) => xs.reduce<number[]>((acc, v, i) => [...acc, round((acc[i - 1] ?? 0) + v)], []);
+        const c = cumul(hourly), l = cumul(lastHourly);
+        sales = { today: c[23], lastWeek: l[23], lastWeekSameTime: l[hourNow], tickets, invoices: docs, hourly: c.slice(0, hourNow + 1), lastWeekHourly: l };
+      }
+      let cash: null | { balance: number; inDrawers: number; accounts: number } = null;
+      if (can('cash.read', 'cash')) {
+        const accounts = await inScope(trx.selectFrom('treasury_account as a').select(['a.id', 'a.opening_balance']).where('a.kind', '=', 'cash').where('a.archived_at', 'is', null), t, 'a.site_id').execute();
+        const moves = accounts.length ? await trx.selectFrom('treasury_movement').select([sql<string>`coalesce(sum(case when direction = 'in' then amount else -amount end), 0)`.as('v')])
+          .where('account_id', 'in', accounts.map((a) => a.id)).where('status', '=', 'posted').executeTakeFirstOrThrow() : { v: '0' };
+        // Espèces encaissées par les sessions de caisse pas encore clôturées : déjà dans les tiroirs, pas encore en trésorerie.
+        const drawers = await inScope(trx.selectFrom('pos_payment as p').innerJoin('pos_order as o', (j) => j.onRef('o.id', '=', 'p.order_id').onRef('o.company_id', '=', 'p.company_id'))
+          .innerJoin('pos_session as x', (j) => j.onRef('x.id', '=', 'o.session_id').onRef('x.company_id', '=', 'o.company_id'))
+          .innerJoin('payment_method as m', (j) => j.onRef('m.id', '=', 'p.payment_method_id').onRef('m.company_id', '=', 'p.company_id'))
+          .select(sql<string>`coalesce(sum(case when o.type = 'sale' then p.amount else -p.amount end), 0)`.as('v')).where('x.status', '!=', 'closed').where('m.type', '=', 'cash'), t, 'x.site_id').executeTakeFirstOrThrow();
+        const inDrawers = round(Number(drawers.v));
+        cash = { balance: round(accounts.reduce((a, x) => a + Number(x.opening_balance), 0) + Number(moves.v)) + inDrawers, inDrawers, accounts: accounts.length };
+      }
+      const registers = pos ? (await inScope(trx.selectFrom('pos_session as x').innerJoin('pos_config as c', (j) => j.onRef('c.id', '=', 'x.config_id').onRef('c.company_id', '=', 'x.company_id'))
+        .select(['c.id as configId', 'c.name', 'x.status', 'x.opened_by as openedBy']).where('x.status', '!=', 'closed'), t, 'x.site_id').orderBy('c.name').execute())
+        .map((r) => ({ configId: r.configId, name: r.name, status: r.status, mine: r.openedBy === t.ctx.userId })) : null;
+      return { date: day, hour: hourNow, sales, cash, registers, alerts: (await this.alerts(trx, t, can)).slice(0, 5) };
+    });
+  }
+
+  async alerts(trx: TenantTrx, t: TenantInfo, can: (perm: string, module?: string) => boolean): Promise<Alert[]> {
     const now = today();
     const out: Alert[] = [];
     const sumDue = (rows: { total_ttc: string; paid_amount: string; credited_amount?: string }[]) =>
