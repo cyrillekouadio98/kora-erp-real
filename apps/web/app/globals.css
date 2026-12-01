@@ -1054,3 +1054,58 @@ a.pulse-card:hover { transform: translateY(-3px); border-color: rgba(242, 169, 5
 }
 @media (prefers-reduced-motion: reduce) { .pulse-card { animation: none; transition: none; } }
 @media print { .pulse-dock { display: none; } }
+
+/* ---------- Mode clair : barre du haut et accueil lumineux (crème, halos pastel) ; la nuit indigo reste au mode sombre et à la connexion ---------- */
+@media (prefers-color-scheme: light) {
+  .topbar { background: rgba(255, 253, 249, .88); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); color: var(--ink); box-shadow: 0 4px 18px rgba(29, 22, 70, .07); }
+  .topbar .brand, .topbar .app-title { color: var(--ink) !important; }
+  .topbar .app-title:hover { background: var(--surface-2); }
+  .topbar .subnav a { color: var(--ink); }
+  .topbar .subnav a:hover, .shell.module .topbar .subnav a:hover { background: var(--accent-soft); color: var(--accent); }
+  .topbar .who, .topbar .muted { color: var(--muted) !important; }
+  .topbar .input { background: var(--surface); border-color: var(--line); color: var(--ink); }
+  .topbar select.input option { background: var(--surface); color: var(--ink); }
+  .topbar .btn { background: var(--surface); border-color: var(--line); color: var(--ink); }
+  .topbar .site-badge { color: var(--ink); }
+  .app-title-ico { background: #fff; box-shadow: 0 0 0 2px hsl(var(--mod-h, 260) 72% 60% / .45), 0 4px 12px rgba(29, 22, 70, .12); }
+
+  .shell.home { color: var(--ink);
+    background: radial-gradient(55% 45% at 0% 0%, rgba(123, 92, 240, .20), transparent 70%), radial-gradient(50% 45% at 100% 8%, rgba(242, 169, 59, .26), transparent 70%),
+      radial-gradient(60% 50% at 85% 100%, rgba(227, 98, 60, .16), transparent 70%), radial-gradient(50% 45% at 10% 100%, rgba(43, 158, 143, .12), transparent 70%), #f8f5ef fixed; }
+  .shell.home .topbar { background: rgba(255, 253, 249, .7); box-shadow: none; }
+  .shell.home .app-version { color: var(--muted); }
+  .shell.home .alert.info { background: var(--accent-soft); color: var(--ink); border-color: var(--accent); }
+  .launcher-kicker { color: var(--brand-terra); }
+  .launcher-head h1 { background: linear-gradient(100deg, #2a2170 20%, var(--accent) 50%, var(--brand-terra) 90%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .launcher-company { color: var(--muted); }
+
+  .pulse-card { color: var(--ink); background: rgba(255, 255, 255, .78); border-color: rgba(74, 58, 181, .12); box-shadow: 0 10px 30px rgba(29, 22, 70, .08), inset 0 1px 0 #fff; }
+  a.pulse-card:hover { border-color: rgba(227, 98, 60, .45); }
+  .pulse-label { color: var(--muted); }
+  .pulse-meta { color: var(--muted); }
+  .pulse-meta b.up { background: var(--ok-bg); color: var(--ok); }
+  .pulse-meta b.down { background: var(--crit-bg); color: var(--crit); }
+  .pulse-sales { color: #fff; background: linear-gradient(140deg, #4a3ab5 0%, #6b4fe0 55%, #8b5cf0 100%); border-color: transparent; box-shadow: 0 18px 40px rgba(74, 58, 181, .35); }
+  .pulse-sales .pulse-label, .pulse-sales .pulse-meta, .pulse-sales .pulse-legend { color: #e6e1ff; }
+  .pulse-sales .pulse-meta b.up { background: rgba(255, 255, 255, .2); color: #d6ffe6; }
+  .pulse-sales .pulse-meta b.down { background: rgba(255, 255, 255, .2); color: #ffd9d4; }
+  .pulse-todo a { color: var(--ink); }
+  .pulse-todo a:hover { background: var(--accent-soft); }
+  .pulse-todo .sev.info { background: var(--accent); }
+  .pulse-calm { color: var(--muted); }
+  .pulse-action { color: var(--ink); background: rgba(255, 255, 255, .85); border-color: var(--line); box-shadow: 0 4px 14px rgba(29, 22, 70, .06); }
+  .pulse-action:hover { border-color: var(--brand-terra); }
+  .pulse-action.is-primary { color: #2a1206; }
+  .pulse-action svg { background: transparent; }
+  .pulse-apps-head h2 { color: var(--ink); }
+  .shell.home .pulse-apps-head .input, .shell.home .launcher-head .input { color: var(--ink); background-color: rgba(255, 255, 255, .85); border-color: var(--line); }
+  .shell.home .pulse-apps-head .input::placeholder, .shell.home .launcher-head .input::placeholder { color: var(--muted); }
+  .shell.home .app { color: var(--ink); }
+  .shell.home .app-ico { background: #fff; border-color: rgba(74, 58, 181, .1); box-shadow: 0 6px 18px rgba(29, 22, 70, .08); }
+  .shell.home .app:hover .app-ico, .shell.home .app:focus-visible .app-ico { border-color: hsl(var(--app-h, 40) 80% 60% / .7);
+    box-shadow: 0 12px 28px rgba(29, 22, 70, .12), 0 0 0 4px hsl(var(--app-h, 40) 85% 60% / .18); }
+  .shell.home .app-name { text-shadow: none; }
+  .pulse-dock { background: rgba(255, 253, 249, .9); border-color: var(--line); box-shadow: 0 12px 30px rgba(29, 22, 70, .15); }
+  .pulse-dock a { color: var(--ink); }
+  .pulse-dock svg { background: transparent; }
+}
