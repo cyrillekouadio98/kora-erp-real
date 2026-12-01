@@ -12,7 +12,7 @@ export default function SignupPage() {
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
 
   return (
-    <main className="auth">
+    <main className="auth night">
       <form className="card form" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('/auth/signup', { body: f }); router.replace('/app'); }); }}>
         <div><div className="brand">Kora<span> ERP</span></div><p className="muted small">Créez votre entreprise : 14 jours d'essai gratuit, sans moyen de paiement.</p></div>
         <Alert>{error}</Alert>

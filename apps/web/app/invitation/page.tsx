@@ -17,7 +17,7 @@ function Invitation() {
   }, [token, setError]);
 
   return (
-    <main className="auth">
+    <main className="auth night">
       <form className="card form" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('/invitations/accept', { body: { token, fullName: fullName || undefined, password } }); router.replace('/app'); }); }}>
         <div className="brand">Kora<span> ERP</span></div>
         <Alert>{error}</Alert>

@@ -12,7 +12,7 @@ function ResetPassword() {
   const [done, setDone] = useState(false);
   const { busy, error, run, setError } = useAction();
   return (
-    <main className="auth">
+    <main className="auth night">
       <form className="card form" onSubmit={(e) => {
         e.preventDefault();
         if (password !== confirm) return setError('Les deux mots de passe ne sont pas identiques.');

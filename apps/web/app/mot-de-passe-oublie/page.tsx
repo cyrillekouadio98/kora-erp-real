@@ -9,7 +9,7 @@ export default function ForgotPasswordPage() {
   const [done, setDone] = useState(false);
   const { busy, error, run } = useAction();
   return (
-    <main className="auth">
+    <main className="auth night">
       <form className="card form" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('/auth/password-reset', { body: { email } }); setDone(true); }); }}>
         <div><div className="brand">Kora<span> ERP</span></div><p className="muted small">Mot de passe oublié</p></div>
         <Alert>{error}</Alert>

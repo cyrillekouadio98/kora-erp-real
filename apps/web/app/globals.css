@@ -1,9 +1,12 @@
-/* Kora ERP — interface de gestion. Sobre, lisible, pensée pour un usage quotidien sur ordinateur et téléphone. */
+/* Kora ERP — interface de gestion. Sobre, lisible, pensée pour un usage quotidien sur ordinateur et téléphone.
+   Palette de la marque : indigo de nuit, ocre et terracotta (coucher de soleil), sur fond crème. */
 :root {
-  --bg: #f4f5f2; --surface: #ffffff; --surface-2: #eceee8; --ink: #16201b; --muted: #5a665f; --line: #d8ddd5;
-  --accent: #1f6b4f; --accent-ink: #ffffff; --accent-soft: #e1efe8;
+  --bg: #f7f4ee; --surface: #fffdf9; --surface-2: #f0ebe2; --ink: #1d1a33; --muted: #625d78; --line: #e2dbcf;
+  --accent: #4a3ab5; --accent-ink: #ffffff; --accent-soft: #ece8fb;
+  --brand-night: #120f2b; --brand-ocre: #f2a93b; --brand-terra: #e3623c; --brand-violet: #7b5cf0;
+  --brand-gradient: linear-gradient(100deg, var(--brand-ocre), var(--brand-terra));
   --ok: #1d7445; --ok-bg: #e2f2e8; --warn: #96590a; --warn-bg: #fbefd8; --crit: #b0291f; --crit-bg: #fbe3e0;
-  --radius: 10px; --shadow: 0 8px 24px rgba(15, 30, 22, .12);
+  --radius: 10px; --shadow: 0 8px 24px rgba(29, 22, 70, .13);
   /* Graphiques : palette catégorielle validée (contraste, daltonisme) sur la surface des cartes */
   --series-1: #2a78d6; --series-2: #eb6834; --series-1-wash: rgba(42, 120, 214, .10); --chart-grid: #e1e0d9; --chart-axis: #c3c2b7;
   /* Modes de paiement : palette Okabe-Ito (lisible par les daltoniens), une couleur fixe par mode */
@@ -15,10 +18,10 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0f1412; --surface: #171e1b; --surface-2: #1f2824; --ink: #e3ebe6; --muted: #98a69f; --line: #2c3833;
-    --accent: #5fbf95; --accent-ink: #0b1a13; --accent-soft: #19302a;
+    --bg: #120f2b; --surface: #1b1838; --surface-2: #242046; --ink: #f1eefb; --muted: #aba5cb; --line: #322d5a;
+    --accent: #f2a93b; --accent-ink: #2a1206; --accent-soft: #3a2b22;
     --ok: #5cc68b; --ok-bg: #15301f; --warn: #e5aa4a; --warn-bg: #352812; --crit: #f0776c; --crit-bg: #3a1a17; color-scheme: dark;
-    --series-1: #3987e5; --series-2: #d95926; --series-1-wash: rgba(57, 135, 229, .12); --chart-grid: #2c3833; --chart-axis: #3d4c45;
+    --series-1: #3987e5; --series-2: #d95926; --series-1-wash: rgba(57, 135, 229, .12); --chart-grid: #322d5a; --chart-axis: #463f73;
     --pay-cash: #4ea3e0;
   }
 }
@@ -79,8 +82,9 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Coquille de l'application */
 .shell { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; }
-.brand { font-weight: 800; font-size: 20px; letter-spacing: .01em; padding: 0 8px; }
-.brand span { color: var(--accent); }
+.brand { font-weight: 800; font-size: 20px; letter-spacing: -.01em; padding: 0 8px; }
+/* « ERP », « Console » : pastille au dégradé de la marque, comme sur la page de connexion. */
+.brand span { font-size: .55em; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; padding: 2px 7px; margin-left: 4px; border-radius: 999px; background: var(--brand-gradient); color: #2a1206; vertical-align: .35em; }
 /* Menu latéral : console de l'éditeur uniquement (l'espace entreprise navigue par la barre du haut) */
 .shell.with-side { grid-template-columns: 236px minmax(0, 1fr); grid-template-rows: none; }
 .side { background: var(--surface); border-right: 1px solid var(--line); padding: 18px 12px; display: flex; flex-direction: column; gap: 16px; position: sticky; top: 0; height: 100vh; overflow: auto; }
@@ -102,6 +106,26 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Pages publiques (connexion, inscription) */
 .auth { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+/* Inscription, invitation, mot de passe : la nuit indigo et l'aurore de la page de connexion. */
+.auth.night { position: relative; isolation: isolate; overflow: hidden; overflow: clip; color: #f5f1ff;
+  background: radial-gradient(60% 50% at 10% 90%, rgba(227, 98, 60, .38), transparent 70%), radial-gradient(55% 50% at 30% 0%, rgba(242, 169, 59, .30), transparent 70%),
+    radial-gradient(60% 60% at 100% 100%, rgba(123, 92, 240, .45), transparent 70%), radial-gradient(120% 90% at 10% 0%, #1c1840, #120f2b 60%); }
+.auth.night .card { background: linear-gradient(160deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .05)); border: 1px solid rgba(255, 255, 255, .16); border-radius: 22px; color: #f5f1ff;
+  backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%); box-shadow: 0 30px 80px rgba(5, 3, 20, .55), inset 0 1px 0 rgba(255, 255, 255, .18); }
+.auth.night .muted, .auth.night .field, .auth.night label { color: #c3bce6; }
+.auth.night .input, .auth.night label.field .input { background: rgba(10, 8, 30, .45); border: 1px solid rgba(255, 255, 255, .18); color: #f5f1ff; border-radius: 12px; padding: 11px 13px; }
+.auth.night select.input option { background: #1c1840; color: #f5f1ff; }
+.auth.night .input::placeholder { color: rgba(195, 188, 230, .55); }
+.auth.night .input:focus { border-color: #f2a93b; box-shadow: 0 0 0 4px rgba(242, 169, 59, .22); outline: none; }
+.auth.night .input:-webkit-autofill { -webkit-text-fill-color: #f5f1ff; -webkit-box-shadow: 0 0 0 40px #231d4a inset; }
+.auth.night .pw-toggle { color: #c3bce6; }
+.auth.night a { color: #f2a93b; font-weight: 600; }
+.auth.night .btn.primary { background: var(--brand-gradient); border: 0; color: #2a1206; min-height: 46px; border-radius: 12px; box-shadow: 0 12px 30px rgba(227, 98, 60, .35); justify-content: center; }
+.auth.night .btn:not(.primary) { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .2); color: #f5f1ff; }
+.auth.night .alert.err { background: rgba(176, 41, 31, .25); border-color: #ff8a7e; color: #ffd9d4; }
+.auth.night .alert.ok { background: rgba(29, 116, 69, .25); border-color: #7fe0a6; color: #dcf7e6; }
+.auth.night .alert.info, .auth.night .alert.warn { background: rgba(242, 169, 59, .14); border-color: rgba(242, 169, 59, .6); color: #fff1da; }
+.auth.night .brand { color: #f5f1ff; }
 .auth .card { width: min(440px, 100%); padding: 28px; box-shadow: var(--shadow); }
 .auth .brand { padding: 0; font-size: 26px; margin-bottom: 4px; }
 
@@ -127,7 +151,7 @@ table.vat { width: auto; font-size: 13px; } table.vat td, table.vat th { padding
 .doc-customer { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; max-width: 360px; justify-self: end; width: 100%; }
 
 @media print {
-  :root { --bg: #fff; --surface: #fff; --ink: #000; --muted: #444; --line: #bbb; --accent: #1f6b4f; color-scheme: light; }
+  :root { --bg: #fff; --surface: #fff; --ink: #000; --muted: #444; --line: #bbb; --accent: #4a3ab5; color-scheme: light; }
   .side, .topbar, .no-print, .alert { display: none !important; }
   .shell { display: block; } .main { padding: 0; } .main > .wrap { max-width: none; }
   .card { border: 0; padding: 0; } .table-wrap { border: 0; overflow: visible; }
@@ -169,9 +193,9 @@ table.vat { width: auto; font-size: 13px; } table.vat td, table.vat th { padding
 .delta.up { color: var(--ok); } .delta.down { color: var(--crit); } .delta.flat { color: var(--muted); }
 
 /* Écran d'accueil : grille des applications */
-:root { --launcher-bg: linear-gradient(135deg, #e9e8f1 0%, #f3f3ee 45%, #e4ece9 100%); --tile-shadow: 0 1px 2px rgba(20, 20, 40, .08), 0 4px 12px rgba(20, 20, 40, .08); }
+:root { --launcher-bg: radial-gradient(70% 60% at 0% 0%, rgba(123, 92, 240, .16), transparent 70%), radial-gradient(60% 55% at 100% 100%, rgba(242, 169, 59, .20), transparent 70%), radial-gradient(50% 40% at 85% 10%, rgba(227, 98, 60, .10), transparent 70%), #f7f4ee; --tile-shadow: 0 1px 2px rgba(20, 20, 40, .08), 0 4px 12px rgba(20, 20, 40, .08); }
 @media (prefers-color-scheme: dark) {
-  :root { --launcher-bg: linear-gradient(135deg, #141a1f 0%, #0f1412 50%, #121a17 100%); --tile-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 4px 12px rgba(0, 0, 0, .3); }
+  :root { --launcher-bg: radial-gradient(70% 60% at 0% 0%, rgba(123, 92, 240, .22), transparent 70%), radial-gradient(60% 55% at 100% 100%, rgba(227, 98, 60, .16), transparent 70%), #120f2b; --tile-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 4px 12px rgba(0, 0, 0, .3); }
 }
 .shell.home { background: var(--launcher-bg); }
 .shell.home .main { background: transparent; }
@@ -649,7 +673,7 @@ table.report-pl tr.total td { font-weight: 700; font-size: 15px; border-top: 2px
   }
 }
 @media print {
-  .shell.module { --accent: #1f6b4f; --accent-soft: #e1efe8; --mod-strong: #000; --mod-line: #bbb; background: none; }
+  .shell.module { --accent: #4a3ab5; --accent-soft: #ece8fb; --mod-strong: #000; --mod-line: #bbb; background: none; }
   .shell.module .table-wrap thead th { background: none; }
   .shell.module .page-head h1::before { display: none; }
 }
