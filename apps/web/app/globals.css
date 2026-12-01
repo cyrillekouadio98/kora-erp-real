@@ -4,7 +4,7 @@
   --bg: #f7f4ee; --surface: #fffdf9; --surface-2: #f0ebe2; --ink: #1d1a33; --muted: #625d78; --line: #e2dbcf;
   --accent: #4a3ab5; --accent-ink: #ffffff; --accent-soft: #ece8fb;
   --brand-night: #120f2b; --brand-ocre: #f2a93b; --brand-terra: #e3623c; --brand-violet: #7b5cf0;
-  --brand-gradient: linear-gradient(100deg, var(--brand-ocre), var(--brand-terra));
+  --brand-gradient: linear-gradient(100deg, var(--brand-ocre), var(--brand-terra)); --accent-2: #7b5cf0;
   --ok: #1d7445; --ok-bg: #e2f2e8; --warn: #96590a; --warn-bg: #fbefd8; --crit: #b0291f; --crit-bg: #fbe3e0;
   --radius: 10px; --shadow: 0 8px 24px rgba(29, 22, 70, .13);
   /* Graphiques : palette catégorielle validée (contraste, daltonisme) sur la surface des cartes */
@@ -19,7 +19,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #120f2b; --surface: #1b1838; --surface-2: #242046; --ink: #f1eefb; --muted: #aba5cb; --line: #322d5a;
-    --accent: #f2a93b; --accent-ink: #2a1206; --accent-soft: #3a2b22;
+    --accent: #f2a93b; --accent-ink: #2a1206; --accent-soft: #3a2b22; --accent-2: #e3623c;
     --ok: #5cc68b; --ok-bg: #15301f; --warn: #e5aa4a; --warn-bg: #352812; --crit: #f0776c; --crit-bg: #3a1a17; color-scheme: dark;
     --series-1: #3987e5; --series-2: #d95926; --series-1-wash: rgba(57, 135, 229, .12); --chart-grid: #322d5a; --chart-axis: #463f73;
     --pay-cash: #4ea3e0;
@@ -35,7 +35,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; font-weight: 600; text-decoration: none; color: var(--ink); white-space: nowrap; }
 .btn:hover { border-color: var(--accent); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary { background: linear-gradient(100deg, var(--accent), var(--accent-2, var(--accent))); border-color: transparent; color: var(--accent-ink); box-shadow: 0 4px 14px rgba(74, 58, 181, .22); }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.08); border-color: transparent; }
 .btn.danger { color: var(--crit); border-color: var(--crit); }
 .btn.sm { padding: 4px 10px; font-size: 13px; }
 .btn:disabled { opacity: .55; cursor: default; }
@@ -225,7 +226,7 @@ table.vat { width: auto; font-size: 13px; } table.vat td, table.vat th { padding
   .app-name { font-size: 13px; }
 }
 @media (max-width: 860px) {
-  .topbar { position: static; } .topbar .who { display: none; }
+  .topbar { position: relative; } .topbar .who { display: none; }
   .subnav { order: 3; flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .app-ico { transition: none; } }
@@ -639,37 +640,32 @@ table.report-pl tr.total td { font-weight: 700; font-size: 15px; border-top: 2px
 .donut-legend li > span:last-child { text-align: right; }
 @media print { .report-grid, .dash-grid { grid-template-columns: minmax(0, 1fr); } .report-kpis { grid-template-columns: repeat(2, 1fr); } }
 
-/* Intérieur des modules : la teinte de l'icône de l'application (--mod-h, posée sur la coquille) colore l'accent,
-   l'en-tête, les indicateurs et les tableaux, sur un fond légèrement dégradé comme l'écran d'accueil. */
+/* Intérieur des modules : les couleurs de la marque (indigo, ocre) ; la teinte de l'application (--mod-h) reste en
+   touche sur son icône et sur le repère du titre, pour savoir d'un coup d'œil où l'on est. */
 .shell.module {
-  --accent: hsl(var(--mod-h) var(--mod-s, 58%) var(--mod-l, 31%)); --accent-ink: #ffffff; --accent-soft: hsl(var(--mod-h) 62% 93%);
-  --mod-strong: hsl(var(--mod-h) 55% 24%); --mod-wash: hsl(var(--mod-h) 55% 97.5%); --mod-line: hsl(var(--mod-h) 32% 86%);
-  --mod-top: hsl(var(--mod-h) 60% 95.5%); --mod-bg-a: hsl(var(--mod-h) 42% 94.5%); --mod-bg-b: hsl(calc(var(--mod-h) + 50) 28% 95%);
-  background: linear-gradient(160deg, var(--mod-bg-a) 0%, var(--bg) 42%, var(--mod-bg-b) 100%) fixed;
+  --mod-strong: var(--accent); --mod-wash: #f6f3fe; --mod-line: #e4def3; --mod-dot: hsl(var(--mod-h) 72% 52%);
+  background: radial-gradient(55% 45% at 0% 0%, rgba(123, 92, 240, .10), transparent 70%), radial-gradient(50% 45% at 100% 100%, rgba(242, 169, 59, .12), transparent 70%), var(--bg) fixed;
 }
 .shell.module .main { background: transparent; }
-.shell.module .topbar { background: linear-gradient(90deg, var(--mod-top) 0%, var(--surface) 65%); border-bottom: 3px solid var(--accent); }
-.shell.module .app-title { color: var(--mod-strong); }
-.app-title-ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--surface); box-shadow: var(--tile-shadow); flex: none; }
-.shell.module .subnav a:hover { background: var(--accent-soft); }
-.shell.module .subnav a.active { background: var(--accent); color: var(--accent-ink); }
+.shell.module .app-title { color: #fff; }
+.app-title-ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: rgba(255, 255, 255, .95); box-shadow: 0 0 0 2px hsl(var(--mod-h, 260) 72% 60% / .55), 0 6px 16px rgba(0, 0, 0, .3); flex: none; }
 .shell.module .page-head h1 { display: flex; align-items: center; gap: 10px; }
-.shell.module .page-head h1::before { content: ''; width: 5px; height: 1.05em; border-radius: 3px; background: var(--accent); flex: none; }
+.shell.module .page-head h1::before { content: ''; width: 6px; height: 1.05em; border-radius: 3px; background: linear-gradient(180deg, var(--mod-dot), var(--brand-terra)); flex: none; }
 .shell.module .card, .shell.module .table-wrap { border-color: var(--mod-line); }
-.shell.module .card.kpi { border-top: 3px solid var(--accent); }
-.shell.module .kpi .l { color: var(--mod-strong); opacity: .85; }
+.shell.module .card.kpi { border-top: 0; position: relative; overflow: hidden; }
+.shell.module .card.kpi::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 4px; background: linear-gradient(90deg, var(--accent), var(--brand-violet), var(--brand-ocre)); }
+.shell.module .kpi .l { color: var(--muted); }
 .shell.module .table-wrap thead th { background: var(--accent-soft); color: var(--mod-strong); border-bottom-color: var(--mod-line); }
 .shell.module .table-wrap thead tr:first-child th:first-child { border-top-left-radius: calc(var(--radius) - 1px); }
 .shell.module .table-wrap thead tr:first-child th:last-child { border-top-right-radius: calc(var(--radius) - 1px); }
 .shell.module .table-wrap tbody tr:hover td { background: var(--mod-wash); }
 .shell.module .seg { border-color: var(--mod-line); }
 .shell.module .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
-.shell.module .card > header h2 { color: var(--mod-strong); }
+.shell.module .card > header h2 { color: var(--ink); }
 @media (prefers-color-scheme: dark) {
   .shell.module {
-    --accent: hsl(var(--mod-h) 58% 66%); --accent-ink: #0d1311; --accent-soft: hsl(var(--mod-h) 32% 20%);
-    --mod-strong: hsl(var(--mod-h) 55% 80%); --mod-wash: hsl(var(--mod-h) 22% 15%); --mod-line: hsl(var(--mod-h) 18% 25%);
-    --mod-top: hsl(var(--mod-h) 30% 15%); --mod-bg-a: hsl(var(--mod-h) 30% 11%); --mod-bg-b: hsl(calc(var(--mod-h) + 50) 18% 10%);
+    --mod-wash: #221d45; --mod-line: #322d5a;
+    background: radial-gradient(55% 45% at 0% 0%, rgba(123, 92, 240, .18), transparent 70%), radial-gradient(50% 45% at 100% 100%, rgba(227, 98, 60, .12), transparent 70%), var(--bg) fixed;
   }
 }
 @media print {
@@ -944,3 +940,47 @@ table.import-map .req { color: var(--crit); }
   .login-aurora span, .kora-string.plucked { animation: none; }
   .login-submit, .login-submit span { transition: none; }
 }
+
+
+/* ---------- Barre du haut : nuit indigo et liseré ocre-terracotta, sur toutes les pages ---------- */
+.topbar { background: linear-gradient(100deg, #120f2b 0%, #1f1a4a 55%, #2a1f55 100%); color: #f5f1ff; border-bottom: 0; box-shadow: 0 6px 24px rgba(18, 15, 43, .25); }
+.topbar::after { content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 3px; background: linear-gradient(90deg, var(--brand-violet), var(--brand-ocre), var(--brand-terra)); }
+.topbar .brand, .topbar .app-title { color: #fff !important; }
+.topbar .app-title:hover { background: rgba(255, 255, 255, .08); }
+.topbar .subnav a { color: #d9d3f5; }
+.topbar .subnav a:hover, .shell.module .topbar .subnav a:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+.topbar .subnav a.active, .shell.module .topbar .subnav a.active { background: var(--brand-gradient); color: #2a1206; font-weight: 700; box-shadow: 0 4px 14px rgba(227, 98, 60, .35); }
+.topbar .who, .topbar .muted { color: #c3bce6 !important; }
+.topbar .input { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .18); color: #f5f1ff; }
+.topbar select.input option { background: #1c1840; color: #f5f1ff; }
+.topbar .btn { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .2); color: #f5f1ff; }
+.topbar .btn:hover { border-color: var(--brand-ocre); }
+.topbar .site-badge { color: #f5f1ff; }
+@media print { .topbar::after { display: none; } }
+
+/* ---------- Accueil : aurore de nuit, salutation, tuiles en verre qui s'illuminent à la couleur de l'application ---------- */
+.shell.home { background: radial-gradient(60% 50% at 5% 90%, rgba(227, 98, 60, .5), transparent 70%), radial-gradient(55% 45% at 30% -8%, rgba(242, 169, 59, .42), transparent 70%),
+  radial-gradient(65% 60% at 100% 100%, rgba(123, 92, 240, .6), transparent 70%), radial-gradient(40% 35% at 95% 10%, rgba(227, 98, 60, .22), transparent 70%), radial-gradient(120% 90% at 10% 0%, #1c1840, #120f2b 60%) fixed; color: #f5f1ff; }
+.shell.home .topbar { background: rgba(18, 15, 43, .55); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: none; }
+.shell.home .app-version { color: rgba(195, 188, 230, .6); }
+.shell.home .alert.info { background: rgba(255, 255, 255, .08); color: #f5f1ff; border-color: rgba(255, 255, 255, .2); }
+.launcher-head { gap: 8px; padding-top: 12px; }
+.launcher-kicker { font-size: 13px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--brand-ocre); }
+.launcher-head h1 { font-family: ui-serif, "Iowan Old Style", Georgia, "Times New Roman", serif; font-weight: 600; font-size: clamp(34px, 5vw, 56px); letter-spacing: -.02em; line-height: 1.05;
+  background: linear-gradient(100deg, #fff4df 25%, var(--brand-ocre) 65%, var(--brand-terra)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.launcher-company { margin: 0; color: #c3bce6; font-size: 16px; }
+.shell.home .launcher-head .input { margin-top: 14px; min-height: 48px; border-radius: 14px; padding: 12px 16px 12px 44px; font-size: 16px; color: #f5f1ff;
+  background: rgba(255, 255, 255, .08) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%23c3bce6' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M17 17l-4.5-4.5'/%3E%3C/svg%3E") no-repeat 16px 50%;
+  border: 1px solid rgba(255, 255, 255, .18); backdrop-filter: blur(10px); }
+.shell.home .launcher-head .input::placeholder { color: rgba(195, 188, 230, .7); }
+.shell.home .launcher-head .input:focus { border-color: var(--brand-ocre); box-shadow: 0 0 0 4px rgba(242, 169, 59, .2); }
+.shell.home .apps { gap: 26px 12px; }
+.shell.home .app { color: #f5f1ff; animation: app-in .5s cubic-bezier(.2, .7, .3, 1) both; animation-delay: calc(var(--i, 0) * 28ms); }
+.shell.home .app-ico { background: linear-gradient(160deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .05)); border: 1px solid rgba(255, 255, 255, .16);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 10px 30px rgba(5, 3, 20, .35), inset 0 1px 0 rgba(255, 255, 255, .2); border-radius: 22px; transition: transform .2s, box-shadow .2s, border-color .2s; }
+.shell.home .app:hover .app-ico, .shell.home .app:focus-visible .app-ico { transform: translateY(-5px) scale(1.04); border-color: hsl(var(--app-h, 40) 85% 65% / .8);
+  box-shadow: 0 16px 40px rgba(5, 3, 20, .45), 0 0 34px hsl(var(--app-h, 40) 85% 60% / .55), inset 0 1px 0 rgba(255, 255, 255, .25); }
+.shell.home .app-name { font-weight: 600; text-shadow: 0 1px 8px rgba(0, 0, 0, .35); }
+@keyframes app-in { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
+@media (max-width: 560px) { .shell.home .app-ico { border-radius: 18px; } }
+@media (prefers-reduced-motion: reduce) { .shell.home .app { animation: none; } .shell.home .app-ico { transition: none; } }
