@@ -66,6 +66,7 @@ export const SELF_PERMISSIONS: Record<string, string> = {
   'leave.self': 'Demander et suivre ses congés',
   'payroll.self': 'Voir ses propres bulletins',
   'evaluations.self': 'Voir ses propres évaluations approuvées',
+  'messages.self': 'Échanger avec son responsable et son équipe, lire les annonces',
 };
 
 /** Actions proposées pour un module (toutes, sauf liste restreinte). */
@@ -125,6 +126,9 @@ export const DEFAULT_ROLES: RoleTemplate[] = [
   { key: 'employee', name: 'Employé', description: 'Espace personnel', permissions: Object.keys(SELF_PERMISSIONS) },
   { key: 'auditor', name: 'Auditeur / consultant', description: 'Lecture seule, accès limité dans le temps', permissions: [...expand({ contacts: 'L', products: 'LE', stock: 'LE', sales: 'LE', purchases: 'LE', cash: 'LE', bank: 'LE', accounting: 'LE', calendar: 'L', reports: 'LE', pos: 'L' }), 'settings.read', 'audit.read'] },
 ];
+
+// Messagerie interne : tout le personnel y a accès (les droits de responsable viennent de la hiérarchie), sauf l'auditeur externe.
+for (const r of DEFAULT_ROLES) if (r.key !== 'auditor' && !r.permissions.includes('messages.self')) r.permissions.push('messages.self');
 
 // Garde-fou : chaque permission d'un rôle standard existe dans le catalogue.
 for (const r of DEFAULT_ROLES) for (const p of r.permissions) {

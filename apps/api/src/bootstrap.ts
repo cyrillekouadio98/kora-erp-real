@@ -36,6 +36,8 @@ export function buildOpenApi(app: INestApplication) {
  */
 export function configureBodyParsers(app: NestExpressApplication) {
   app.useBodyParser('json', { limit: '1mb' });
+  // Pièces jointes de la messagerie : fichier envoyé tel quel (photo ou PDF, 5 Mo au plus), type vérifié par la route.
+  app.useBodyParser('raw', { type: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'], limit: '5mb' });
 }
 
 export async function createApp(): Promise<INestApplication> {

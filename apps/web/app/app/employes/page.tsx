@@ -68,7 +68,7 @@ export default function EmployeesPage() {
 }
 
 function Employees() {
-  const { can, ctx } = useSession();
+  const { can, ctx, has } = useSession();
   const salaries = can('payroll.salaries');
   const bank = can('employees.bank_details');
   const writable = !ctx?.readOnly;
@@ -83,6 +83,10 @@ function Employees() {
   const [dept, setDept] = useState<string | null>(null);
   const [photo, setPhoto] = useState<string | null | undefined>(undefined);
   const [planned, setPlanned] = useState<any[]>([]);
+  // Messagerie interne activée : responsable direct de chaque employé (organigramme).
+  const [chart, setChart] = useState<{ id: string; name: string; managerId: string | null }[] | null>(null);
+  const messaging = has('internal_messages');
+  useEffect(() => { if (messaging) api('/company/messages/hierarchy').then(setChart).catch(() => setChart(null)); }, [messaging]);
   const pickView = (v: 'cards' | 'list') => { setView(v); try { localStorage.setItem('kora.employes.vue', v); } catch { /* sans stockage */ } };
   useEffect(() => { if (salaries) api('/company/payroll/settings').then((s) => setCategories(s.params.categories ?? []), () => {}); }, [salaries]);
   const catLabel = (code: string | null) => categories.find((c) => c.code === code)?.label ?? code;
@@ -98,7 +102,7 @@ function Employees() {
     if (AUTO_FIELDS.includes(k)) setAutoCalc((n) => n + 1);
     setEdit({ ...edit, [k]: e.target.value });
   };
-  const open = (e: any) => { setSim(null); setAutoCalc(0); setCalc({ busy: false, error: '' }); setPhoto(undefined); setEdit(e); };
+  const open = (e: any) => { if (e.id && chart) e = { ...e, managerId: chart.find((x) => x.id === e.id)?.managerId ?? '', savedManagerId: chart.find((x) => x.id === e.id)?.managerId ?? '' }; setSim(null); setAutoCalc(0); setCalc({ busy: false, error: '' }); setPhoto(undefined); setEdit(e); };
   // Sites : rappel sur la vignette quand plusieurs sites sont affichés, choix du site sur la fiche.
   const sites = ctx?.sites ?? [];
   const siteOf = (id?: string) => (sites.length > 1 ? sites.find((s) => s.id === id)?.name ?? 'Site archivé' : undefined);
@@ -184,6 +188,10 @@ function Employees() {
     }
     const saved = edit.id ? await api(`/company/employees/${edit.id}`, { method: 'PATCH', body }) : await api('/company/employees', { body });
     if (photo !== undefined) await api(`/company/employees/${saved.id}/photo`, { method: 'PUT', body: { photo } });
+    if (messaging && chart && (edit.managerId ?? '') !== (edit.savedManagerId ?? '')) {
+      await api(`/company/messages/hierarchy/${saved.id}`, { method: 'PUT', body: { managerId: edit.managerId || null } });
+      setChart(await api('/company/messages/hierarchy'));
+    }
     setEdit(null); await load();
   });
 
@@ -284,6 +292,9 @@ function Employees() {
               <Field label="Nom" required value={edit.lastName} onChange={set('lastName')} />
               <Field label="Poste" value={edit.jobTitle ?? ''} onChange={set('jobTitle')} />
               <Field label="Service" value={edit.department ?? ''} onChange={set('department')} />
+              {messaging && chart && <label className="field">Responsable direct<select className="input" value={edit.managerId ?? ''} onChange={set('managerId')}>
+                <option value="">— Aucun —</option>{chart.filter((x) => x.id !== edit.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+                <span className="small muted">Ils échangent en privé dans Messages ; ses annonces parviennent à l’employé.</span></label>}
               {sites.length > 1 && <label className="field">Site d'affectation<select className="input" value={edit.siteId ?? ''} onChange={set('siteId')}>
                 {!edit.id && <option value="">— Site affiché —</option>}{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
               <label className="field">Contrat<select className="input" value={edit.contractType} onChange={set('contractType')}>{Object.entries(CONTRACTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>

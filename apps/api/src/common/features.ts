@@ -1,4 +1,5 @@
 import { SetMetadata } from '@nestjs/common';
+import { sql } from 'kysely';
 import type { Trx } from '../db/database.service';
 
 /**
@@ -63,6 +64,12 @@ export const FEATURES: FeatureDef[] = [
   {
     key: 'odoo_import', version: '1.3', label: 'Reprise depuis Odoo',
     description: "Assistant de reprise des exports Excel d'Odoo, dans l'ordre : contacts, articles avec leur stock, factures non soldées, soldes des comptes ; contrôle final par le compte d'attente 471000.",
+  },
+  {
+    key: 'internal_messages', version: '1.4', label: 'Messagerie interne',
+    description: "Responsable direct de chaque employé, conversations privées entre un employé et son responsable, annonces d'un responsable à toute son équipe avec suivi des lectures, pièces jointes (photo ou PDF) et pastille des messages non lus.",
+    // Fonction de la base : la plateforme sait si la messagerie a servi sans pouvoir lire les messages.
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT messages_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
 ];
 

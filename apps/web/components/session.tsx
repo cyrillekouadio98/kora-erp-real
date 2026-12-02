@@ -31,6 +31,27 @@ const Ctx = createContext<{ me: Me; ctx: CompanyContext | null; can: (p: string)
 export const useSession = () => useContext(Ctx)!;
 const OFFLINE_KEY = 'kora.pos.session';
 
+/** Pastille des messages et annonces non lus (messagerie interne), relue chaque minute, à chaque page et sur demande. */
+function MessagesBell({ path }: { path: string }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const read = () => { if (!document.hidden) api<{ total: number }>('/company/messages/unread').then((r) => alive && setN(r.total)).catch(() => {}); };
+    read();
+    const h = setInterval(read, 60_000);
+    window.addEventListener('kora:messages', read);
+    document.addEventListener('visibilitychange', read);
+    return () => { alive = false; clearInterval(h); window.removeEventListener('kora:messages', read); document.removeEventListener('visibilitychange', read); };
+  }, [path]);
+  const label = n ? `Messages : ${n} non lu${n > 1 ? 's' : ''}` : 'Messages';
+  return (
+    <Link href="/app/messages" className="btn sm msg-bell" title={label} aria-label={label}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>
+      {n > 0 && <span className="msg-badge">{n > 99 ? '99+' : n}</span>}
+    </Link>
+  );
+}
+
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -98,6 +119,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {status && <Pill tone={status[1]}>{status[0]}</Pill>}
             {companySelect && <div style={{ width: 200 }}>{companySelect}</div>}
             {siteSelect}
+            {has('internal_messages') && can('messages.self') && <MessagesBell path={path} />}
             {me.platformRoles.length > 0 && <Link className="btn sm" href="/console">Console éditeur</Link>}
             <span className="small muted who">{me.user.fullName}</span>
             <button className="btn sm" onClick={logout}>Se déconnecter</button>
