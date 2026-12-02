@@ -1,5 +1,5 @@
 'use client';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
@@ -22,7 +22,9 @@ function FinalSettlement() {
   const params = useSearchParams();
   const [employees, setEmployees] = useState<any[]>([]);
   const [company, setCompany] = useState<any>(null);
-  const [f, setF] = useState({ employeeId: params.get('employe') ?? '', endDate: today(), reason: 'dismissal', noticeMonths: '', leaveDays: '' });
+  // Venue de la fiche employé (vue « Fin de contrat ») : date et motif déjà choisis.
+  const preset = useRef({ endDate: params.get('fin'), reason: params.get('motif') });
+  const [f, setF] = useState({ employeeId: params.get('employe') ?? '', endDate: today(), reason: params.get('motif') ?? 'dismissal', noticeMonths: '', leaveDays: '' });
   const [r, setR] = useState<any>(null);
   const [notice, setNotice] = useState('');
   const { busy, error, run } = useAction();
@@ -30,7 +32,9 @@ function FinalSettlement() {
   // L'employé choisi propose sa date de fin de contrat et le motif qui lui correspond.
   useEffect(() => {
     const e = employees.find((x) => x.id === f.employeeId);
-    if (e) setF((p) => ({ ...p, endDate: e.endDate ?? today(), reason: e.contractType === 'cdd' && e.endDate ? 'end_of_contract' : p.reason, noticeMonths: '', leaveDays: '' }));
+    const { endDate, reason } = preset.current;
+    if (e) preset.current = { endDate: null, reason: null };
+    if (e) setF((p) => ({ ...p, endDate: endDate ?? e.endDate ?? today(), reason: reason ?? (e.contractType === 'cdd' && e.endDate ? 'end_of_contract' : p.reason), noticeMonths: '', leaveDays: '' }));
     setR(null);
   }, [f.employeeId, employees.length]); // eslint-disable-line
 

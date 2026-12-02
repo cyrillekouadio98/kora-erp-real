@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { CHARGE_FREE_CONTRACTS, CONTRACTS, date, MARITAL, money, PAYMENT_METHODS, periodLabel } from '@/lib/format';
 import { useSession } from '@/components/session';
 import { Alert, Avatar, Field, hue, Pill, shrinkImage, useAction } from '@/components/ui';
+import { ContractEnd } from '@/components/contract-end';
 
 const EMPTY = {
   firstName: '', lastName: '', jobTitle: '', department: '', hireDate: new Date().toISOString().slice(0, 10), endDate: '', contractType: 'cdi', cnpsNumber: '',
@@ -61,7 +62,7 @@ function EmployeeCard({ e, onOpen, site }: { e: any; onOpen?: () => void; site?:
   return onOpen ? <button type="button" className={cls} onClick={onOpen}>{body}</button> : <div className={cls}>{body}</div>;
 }
 
-const toForm = (e: any) => ({ ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, e[k] ?? (EMPTY as any)[k]])), partsOverride: e.partsOverride ?? '', endDate: e.endDate ?? '', id: e.id, photo: e.photo ?? null, linked: !!e.linked, active: e.active !== false, savedEmail: e.email ?? '' });
+const toForm = (e: any) => ({ ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, e[k] ?? (EMPTY as any)[k]])), partsOverride: e.partsOverride ?? '', endDate: e.endDate ?? '', savedEndDate: e.endDate ?? null, id: e.id, photo: e.photo ?? null, linked: !!e.linked, active: e.active !== false, savedEmail: e.email ?? '' });
 
 export default function EmployeesPage() {
   return <Suspense><Employees /></Suspense>;
@@ -82,6 +83,7 @@ function Employees() {
   const [view, setView] = useState<'cards' | 'list'>(() => { try { return localStorage.getItem('kora.employes.vue') === 'list' ? 'list' : 'cards'; } catch { return 'cards'; } });
   const [dept, setDept] = useState<string | null>(null);
   const [photo, setPhoto] = useState<string | null | undefined>(undefined);
+  const [tab, setTab] = useState<'info' | 'end'>('info');
   const [planned, setPlanned] = useState<any[]>([]);
   // Messagerie interne activée : responsable direct de chaque employé (organigramme).
   const [chart, setChart] = useState<{ id: string; name: string; managerId: string | null }[] | null>(null);
@@ -102,7 +104,7 @@ function Employees() {
     if (AUTO_FIELDS.includes(k)) setAutoCalc((n) => n + 1);
     setEdit({ ...edit, [k]: e.target.value });
   };
-  const open = (e: any) => { if (e.id && chart) e = { ...e, managerId: chart.find((x) => x.id === e.id)?.managerId ?? '', savedManagerId: chart.find((x) => x.id === e.id)?.managerId ?? '' }; setSim(null); setAutoCalc(0); setCalc({ busy: false, error: '' }); setPhoto(undefined); setEdit(e); };
+  const open = (e: any) => { if (e.id && chart) e = { ...e, managerId: chart.find((x) => x.id === e.id)?.managerId ?? '', savedManagerId: chart.find((x) => x.id === e.id)?.managerId ?? '' }; setSim(null); setAutoCalc(0); setCalc({ busy: false, error: '' }); setPhoto(undefined); setTab('info'); setEdit(e); };
   // Sites : rappel sur la vignette quand plusieurs sites sont affichés, choix du site sur la fiche.
   const sites = ctx?.sites ?? [];
   const siteOf = (id?: string) => (sites.length > 1 ? sites.find((s) => s.id === id)?.name ?? 'Site archivé' : undefined);
@@ -279,6 +281,11 @@ function Employees() {
                 <button type="button" className="btn sm" disabled={busy} onClick={() => openSpace({ id: edit.id, fullName: `${edit.firstName} ${edit.lastName}`, email: edit.savedEmail })}>Ouvrir son espace employé</button>
                 <span className="small muted" style={{ flex: 1, minWidth: 200 }}>Accès immédiat si la personne a déjà un compte dans l'entreprise ; sinon invitation par e-mail{edit.savedEmail ? ` (${edit.savedEmail})` : ''}.</span>
               </div>)}
+            {edit.id && <div className="seg" role="group" aria-label="Vue de la fiche" style={{ justifySelf: 'start' }}>
+              <button type="button" aria-pressed={tab === 'info'} onClick={() => setTab('info')}>Fiche</button>
+              <button type="button" aria-pressed={tab === 'end'} onClick={() => setTab('end')}>Fin de contrat</button></div>}
+            {tab === 'end' && edit.id ? <ContractEnd e={edit} salaries={salaries} editable={writable && can('employees.update')}
+              onEndDate={(v) => setEdit({ ...edit, endDate: v })} /> : <>
             <div className="vg-avatar-edit">
               <Avatar e={{ ...edit, fullName: `${edit.firstName} ${edit.lastName}` }} src={photo === undefined ? edit.photo && `/api${edit.photo}` : photo} />
               <div className="row">
@@ -337,6 +344,7 @@ function Employees() {
                 <Field label="Sursalaire (FCFA)" type="number" min={0} value={edit.extraSalary} onChange={set('extraSalary')} />
               </div>
               {sim && <SimulatedSlip slip={sim.payslip} />}
+            </>}
             </>}
             <div className="row"><button className="btn primary" disabled={busy}>Enregistrer</button><button type="button" className="btn" onClick={() => setEdit(null)}>Annuler</button></div>
           </form>

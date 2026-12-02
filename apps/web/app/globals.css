@@ -1200,3 +1200,9 @@ label.msg-person { cursor: pointer; }
   .msg-bubble { max-width: 88%; }
   .msg-img img { max-width: 180px; }
 }
+
+/* Fiche employé : vue « Fin de contrat » (échéance, motif, indemnités de départ) */
+.contract-end { display: grid; gap: 12px; }
+.ce-status { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; padding: 12px 14px; border-radius: 10px; background: var(--accent-soft); }
+.ce-status > div { display: grid; gap: 3px; min-width: 0; }
+.ce-settle { display: grid; gap: 10px; }
