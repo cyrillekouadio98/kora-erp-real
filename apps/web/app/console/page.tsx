@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { date, money, SUB_STATUS } from '@/lib/format';
+import { useRouter } from 'next/navigation';
 import { Alert, Pill, useAction } from '@/components/ui';
 
 export default function ConsoleHome() {
@@ -10,8 +11,17 @@ export default function ConsoleHome() {
   const [companies, setCompanies] = useState<any[]>([]);
   const [q, setQ] = useState('');
   const [ok, setOk] = useState('');
+  const [roles, setRoles] = useState<string[]>([]);
+  const router = useRouter();
   const { busy, error, run } = useAction();
-  const load = useCallback(async () => { setM(await api('/platform/metrics')); setCompanies(await api(`/platform/companies${q ? `?q=${encodeURIComponent(q)}` : ''}`)); }, [q]);
+  // L'intégrateur seul ne voit pas les indicateurs commerciaux : seulement la liste des entreprises.
+  const load = useCallback(async () => {
+    const me = await api('/auth/me'); setRoles(me.platformRoles);
+    if (me.platformRoles.some((r: string) => r !== 'integrator')) setM(await api('/platform/metrics'));
+    setCompanies(await api(`/platform/companies${q ? `?q=${encodeURIComponent(q)}` : ''}`)); }, [q]);
+  const integrator = roles.includes('integrator');
+  const staff = roles.some((r) => r !== 'integrator');
+  const enter = (c: any) => run(async () => { await api(`/platform/companies/${c.id}/enter`, { body: {} }); router.push('/app'); });
   useEffect(() => { run(load); }, [load]); // eslint-disable-line
 
   const suspend = (c: any) => { const reason = window.prompt(`Motif de la suspension de « ${c.name} » (visible par le client) :`); if (reason) run(async () => { await api(`/platform/companies/${c.id}/suspend`, { body: { reason } }); await load(); }); };
@@ -39,12 +49,16 @@ export default function ConsoleHome() {
             <td>{c.planCode}</td><td>{c.subscriptionStatus && <Pill tone={SUB_STATUS[c.subscriptionStatus]?.[1]}>{SUB_STATUS[c.subscriptionStatus]?.[0]}</Pill>}<div className="small muted">échéance {date(c.currentPeriodEnd)}</div></td>
             <td className="n">{c.activeUsers}</td><td className="small">{date(c.createdAt)}</td>
             <td className="n"><div className="row" style={{ justifyContent: 'flex-end' }}>
-              <Link className="btn sm" href={`/console/fonctionnalites/${c.id}`}>Fonctionnalités{Number(c.features) > 0 && ` (${c.features})`}</Link>
-              <button className="btn sm" disabled={busy} onClick={() => requestAccess(c)}>Demander un accès</button>
-              {c.status === 'active' ? <button className="btn sm danger" disabled={busy} onClick={() => suspend(c)}>Suspendre</button> : <button className="btn sm" disabled={busy} onClick={() => reactivate(c)}>Réactiver</button>}
+              {integrator && <button className="btn sm primary" disabled={busy} onClick={() => enter(c)}>Entrer</button>}
+              {staff && <>
+                <Link className="btn sm" href={`/console/fonctionnalites/${c.id}`}>Fonctionnalités{Number(c.features) > 0 && ` (${c.features})`}</Link>
+                <button className="btn sm" disabled={busy} onClick={() => requestAccess(c)}>Demander un accès</button>
+                {c.status === 'active' ? <button className="btn sm danger" disabled={busy} onClick={() => suspend(c)}>Suspendre</button> : <button className="btn sm" disabled={busy} onClick={() => reactivate(c)}>Réactiver</button>}
+              </>}
             </div></td></tr>))}</tbody>
       </table></div>
-      <p className="small muted">La console n'affiche que les informations commerciales. Les données métier d'un client ne sont consultables qu'avec son accord, pour une durée limitée, et chaque consultation est inscrite dans son journal d'audit.</p>
+      {integrator && <p className="small muted">Intégrateur : « Entrer » vous ouvre l'entreprise avec tous les droits d'administration. Vous apparaissez dans la liste de ses utilisateurs et chaque entrée est inscrite dans son journal d'audit.</p>}
+      {!integrator && <p className="small muted">La console n'affiche que les informations commerciales. Les données métier d'un client ne sont consultables qu'avec son accord, pour une durée limitée, et chaque consultation est inscrite dans son journal d'audit.</p>}
     </>
   );
 }

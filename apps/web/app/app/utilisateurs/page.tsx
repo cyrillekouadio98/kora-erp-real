@@ -64,7 +64,7 @@ export default function UsersPage() {
           <tbody>
             {members.map((m) => (
               <tr key={m.id}>
-                <td><b>{m.fullName}</b>{m.isOwner && <> <Pill tone="ok">Propriétaire</Pill></>}<div className="small muted">{m.email}</div></td>
+                <td><b>{m.fullName}</b>{m.isOwner && <> <Pill tone="ok">Propriétaire</Pill></>}{m.isIntegrator && <> <Pill tone="warn">Intégrateur Kora ERP</Pill></>}<div className="small muted">{m.email}</div></td>
                 <td>{m.roles.map((r: any) => r.name).join(', ')}</td>
                 {multi && <td className="small">{m.isOwner ? 'Tous les sites' : siteNames(m.siteIds)}</td>}
                 <td><Pill tone={m.status === 'active' ? 'ok' : 'mute'}>{m.status === 'active' ? 'Actif' : 'Désactivé'}</Pill></td>

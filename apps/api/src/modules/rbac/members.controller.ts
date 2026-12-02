@@ -61,7 +61,7 @@ export class MembersController {
   async list(@Tenant() t: TenantInfo) {
     return this.db.tenant(t.ctx, async (trx) => {
       const rows = await trx.selectFrom('company_membership as m').innerJoin('user_account as u', 'u.id', 'm.user_id')
-        .select(['m.id', 'm.status', 'm.valid_until as validUntil', 'm.is_owner as isOwner', 'm.site_ids as siteIds', 'm.created_at as createdAt', 'u.full_name as fullName', 'u.email', 'u.mfa_enabled as mfaEnabled'])
+        .select(['m.id', 'm.status', 'm.valid_until as validUntil', 'm.is_owner as isOwner', 'm.is_integrator as isIntegrator', 'm.site_ids as siteIds', 'm.created_at as createdAt', 'u.full_name as fullName', 'u.email', 'u.mfa_enabled as mfaEnabled'])
         .where('m.company_id', '=', t.companyId).orderBy('u.full_name').execute();
       const links = await trx.selectFrom('membership_role as mr').innerJoin('role as r', (j) => j.onRef('r.id', '=', 'mr.role_id').onRef('r.company_id', '=', 'mr.company_id'))
         .select(['mr.membership_id', 'r.id', 'r.name', 'r.key']).execute();

@@ -1,11 +1,11 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { Auth, PlatformRoles } from '../../common/decorators';
 import { conflict, notFound } from '../../common/errors';
 import { isUuid } from '../../common/ids';
-import type { AuthInfo } from '../../common/request-context';
+import { clientIp, type AuthInfo, type KoraRequest } from '../../common/request-context';
 import { parse } from '../../common/validation';
 import { DatabaseService } from '../../db/database.service';
 import { AuditService } from '../audit/audit.service';
@@ -29,7 +29,7 @@ const EntitlementsSchema = z.object({
 export class PlatformController {
   constructor(private readonly db: DatabaseService, private readonly audit: AuditService, private readonly billing: BillingService) {}
 
-  @PlatformRoles(...ALL)
+  @PlatformRoles(...ALL, 'integrator')
   @Get('companies')
   companies(@Query('q') q?: string) {
     return this.db.platform(async (trx) => {
@@ -38,12 +38,31 @@ export class PlatformController {
         .select((eb) => ['c.id', 'c.name', 'c.status', 'c.status_reason as statusReason', 'c.created_at as createdAt', 'p.code as planCode', 's.status as subscriptionStatus', 's.current_period_end as currentPeriodEnd',
           // Entreprise préparée par l'éditeur : en préparation tant qu'elle n'est pas remise au client.
           sql<boolean>`cs.company_id IS NOT NULL AND cs.handed_over_at IS NULL`.as('preparing'),
-          eb.selectFrom('company_membership as m').whereRef('m.company_id', '=', 'c.id').where('m.status', '=', 'active').select(eb.fn.countAll<string>().as('n')).as('activeUsers'),
+          eb.selectFrom('company_membership as m').whereRef('m.company_id', '=', 'c.id').where('m.status', '=', 'active').where('m.is_integrator', '=', false).select(eb.fn.countAll<string>().as('n')).as('activeUsers'),
           eb.selectFrom('company_feature as f').whereRef('f.company_id', '=', 'c.id').select(eb.fn.countAll<string>().as('n')).as('features')])
         .orderBy('c.created_at', 'desc').limit(500);
       if (q) query = query.where('c.name', 'ilike', `%${q.replace(/[%_]/g, '')}%`);
       return query.execute();
     });
+  }
+
+  /**
+   * L'intégrateur entre dans l'entreprise, sans demande d'accord, avec le rôle « Propriétaire / administrateur » :
+   * son adhésion est créée ou réactivée, l'entreprise devient l'entreprise active de sa session, et l'entrée est
+   * inscrite au journal d'audit du client.
+   */
+  @PlatformRoles('integrator') @HttpCode(200)
+  @Post('companies/:id/enter')
+  async enter(@Auth() auth: AuthInfo, @Param('id') id: string, @Req() req: KoraRequest) {
+    if (!isUuid(id)) throw notFound('Entreprise');
+    await this.db.platform(async (trx) => {
+      const c = await trx.selectFrom('company').select('id').where('id', '=', id).executeTakeFirst();
+      if (!c) throw notFound('Entreprise');
+      await sql`SELECT integrator_enter(${auth.userId}::uuid, ${id}::uuid)`.execute(trx);
+      await this.audit.platform(trx, auth.userId, { companyId: id, action: 'integrator.entered', entityType: 'company', entityId: id, data: { ip: clientIp(req) } });
+    });
+    await this.db.asUser(auth.userId, (trx) => trx.updateTable('user_session').set({ active_company_id: id, active_site_id: null }).where('id', '=', auth.sessionId).execute());
+    return { activeCompanyId: id };
   }
 
   private setCompanyStatus(auth: AuthInfo, id: string, status: 'active' | 'suspended', reason: string) {

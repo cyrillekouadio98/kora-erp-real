@@ -8,7 +8,7 @@ import type { Entitlements } from './entitlements';
 export class QuotaService {
   async usage(trx: Trx, companyId: string, opts: { includePending?: boolean } = {}) {
     const members = await trx.selectFrom('company_membership').select((eb) => eb.fn.countAll<string>().as('c'))
-      .where('company_id', '=', companyId).where('status', '=', 'active').executeTakeFirstOrThrow();
+      .where('company_id', '=', companyId).where('status', '=', 'active').where('is_integrator', '=', false).executeTakeFirstOrThrow();
     if (opts.includePending === false) return { users: Number(members.c), pendingInvitations: 0 };
     const pending = await trx.selectFrom('invitation').select((eb) => eb.fn.countAll<string>().as('c'))
       .where('company_id', '=', companyId).where('accepted_at', 'is', null).where('revoked_at', 'is', null).where('expires_at', '>', new Date()).executeTakeFirstOrThrow();

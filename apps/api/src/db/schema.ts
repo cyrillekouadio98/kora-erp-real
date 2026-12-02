@@ -25,7 +25,7 @@ export interface CompanyTable {
 }
 export interface CompanyMembershipTable {
   company_id: string; id: Generated<string>; user_id: string; status: Generated<'active' | 'disabled'>; valid_until: ColumnType<string | null, string | null | undefined, string | null>;
-  is_owner: Generated<boolean>; site_ids: string[] | null; created_at: Generated<Date>; updated_at: Generated<Date>;
+  is_owner: Generated<boolean>; is_integrator: Generated<boolean>; site_ids: string[] | null; created_at: Generated<Date>; updated_at: Generated<Date>;
 }
 export interface RoleTable {
   company_id: string; id: Generated<string>; key: string; name: string; description: string | null; is_system: Generated<boolean>;
