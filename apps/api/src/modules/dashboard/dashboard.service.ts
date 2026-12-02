@@ -226,6 +226,13 @@ export class DashboardService {
       const pending = (await this.accounting.pending(trx)).length;
       if (pending) out.push({ kind: 'pending_accounting', severity: 'warning', label: 'Opérations non comptabilisées', count: pending, href: '/app/comptabilite' });
     }
+    if (t.features.has('todo')) {
+      // Tâches confiées à l'utilisateur (sa propre liste comprise) : en retard, puis pour aujourd'hui.
+      const r = await trx.selectFrom('task').select([sql<string>`count(*) FILTER (WHERE due_date < ${now})`.as('late'), sql<string>`count(*) FILTER (WHERE due_date = ${now})`.as('today')])
+        .where('assignee_id', '=', t.ctx.userId).where('done_at', 'is', null).executeTakeFirstOrThrow();
+      if (Number(r.late)) out.push({ kind: 'tasks_overdue', severity: 'warning', label: 'Tâches en retard', count: Number(r.late), href: '/app/taches' });
+      if (Number(r.today)) out.push({ kind: 'tasks_today', severity: 'info', label: "Tâches pour aujourd'hui", count: Number(r.today), href: '/app/taches' });
+    }
     const rank = { critical: 0, warning: 1, info: 2 };
     return out.sort((a, b) => rank[a.severity] - rank[b.severity]);
   }

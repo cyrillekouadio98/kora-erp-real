@@ -59,6 +59,13 @@ const ICONS: Record<string, React.ReactNode> = {
     <circle cx="14" cy="16" r="2" fill={W} /><circle cx="21" cy="16" r="2" fill={W} /><circle cx="28" cy="16" r="2" fill={W} opacity=".8" />
     <rect x="25" y="24" width="12" height="2.6" rx="1.3" fill="#e3623c" /><rect x="25" y="29" width="8" height="2.6" rx="1.3" fill="#e3623c" opacity=".8" />
   </>,
+  tasks: <>
+    <rect x="8" y="5" width="32" height="38" rx="5" fill="#4a3ab5" />
+    <rect x="13" y="12" width="7" height="7" rx="2" fill="#f2a93b" /><path d="M14.5 15.5l1.8 1.8 3.2-3.6" stroke="#4a3ab5" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    <rect x="23" y="14" width="12" height="3" rx="1.5" fill={W} />
+    <rect x="13" y="24" width="7" height="7" rx="2" fill={W} opacity=".9" /><rect x="23" y="26" width="10" height="3" rx="1.5" fill={W} opacity=".8" />
+    <rect x="13" y="34" width="7" height="5" rx="2" fill="#e3623c" /><rect x="23" y="35" width="8" height="3" rx="1.5" fill={W} opacity=".6" />
+  </>,
   crm: <>
     <path d="M6 8h36l-12 15v13l-12 6V23z" fill={B} /><path d="M12 12h24l-6 8H18z" fill={T} opacity=".9" />
     <circle cx="36" cy="36" r="8" fill={Y} /><path d="M32.5 36l2.5 2.5 4.5-5" stroke={N} strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
@@ -187,6 +194,7 @@ export const APPS: App[] = [
   { key: 'me', label: 'Mon espace', href: '/app/moi', perm: 'employees.self', module: 'hr' },
   { key: 'expenses', label: 'Notes de frais', href: '/app/notes-de-frais', feature: 'expenses' },
   { key: 'messages', label: 'Messages', href: '/app/messages', perm: 'messages.self', feature: 'internal_messages' },
+  { key: 'tasks', label: 'Tâches', href: '/app/taches', feature: 'todo' },
   { key: 'sites', label: 'Sites et magasins', href: '/app/sites', perm: 'sales.read', pages: [
     { href: '/app/sites', label: 'Comparatif' }, { href: '/app/sites/parametres', label: 'Sites', perm: 'settings.read' },
   ] },
@@ -208,7 +216,7 @@ export const appLabel = (a: { key: string; label: string }, activity?: string) =
 /** Teinte (degrés HSL) de chaque application, reprise de la couleur dominante de son icône : elle colore l'intérieur du module. */
 export const APP_HUE: Record<string, number> = {
   dashboard: 262, daily: 32, sales: 22, crm: 330, pos: 340, purchases: 172, treasury: 40, reports: 222, accounting: 206, stock: 318, calendar: 214, products: 2,
-  contacts: 296, employees: 212, leave: 192, evaluations: 44, payroll: 152, me: 172, expenses: 168, messages: 250, sites: 22, company: 206, users: 280,
+  contacts: 296, employees: 212, leave: 192, evaluations: 44, payroll: 152, me: 172, expenses: 168, messages: 250, tasks: 248, sites: 22, company: 206, users: 280,
   roles: 44, billing: 172, odoo: 280, emails: 2, audit: 214, support: 2, security: 152, manual: 196,
 };
 

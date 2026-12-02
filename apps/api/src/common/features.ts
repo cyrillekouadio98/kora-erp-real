@@ -71,6 +71,11 @@ export const FEATURES: FeatureDef[] = [
     // Fonction de la base : la plateforme sait si la messagerie a servi sans pouvoir lire les messages.
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT messages_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
+  {
+    key: 'todo', version: '1.5', label: 'Tâches (To-do)',
+    description: "Chaque utilisateur tient sa liste de tâches et peut en confier à un collègue : échéance, priorité, sous-tâches à cocher, commentaires, et rappel des tâches du jour et en retard sur l'accueil.",
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT tasks_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);
