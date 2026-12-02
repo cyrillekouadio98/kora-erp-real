@@ -40,6 +40,7 @@ export const CORE_PERMISSIONS: Record<string, string> = {
   'audit.export': "Exporter le journal d'audit",
   'billing.read': "Voir l'abonnement et les factures",
   'billing.admin': "Changer de formule, résilier, payer l'abonnement",
+  'messages.admin': "Créer et gérer les canaux de la messagerie interne (toute l'entreprise, par service)",
 };
 
 /** Permissions sensibles : jamais attribuées sans décision explicite d'un propriétaire. */
@@ -128,7 +129,10 @@ export const DEFAULT_ROLES: RoleTemplate[] = [
 ];
 
 // Messagerie interne : tout le personnel y a accès (les droits de responsable viennent de la hiérarchie), sauf l'auditeur externe.
-for (const r of DEFAULT_ROLES) if (r.key !== 'auditor' && !r.permissions.includes('messages.self')) r.permissions.push('messages.self');
+for (const r of DEFAULT_ROLES) {
+  if (r.key !== 'auditor' && !r.permissions.includes('messages.self')) r.permissions.push('messages.self');
+  if (['director', 'hr_manager'].includes(r.key)) r.permissions.push('messages.admin');
+}
 
 // Garde-fou : chaque permission d'un rôle standard existe dans le catalogue.
 for (const r of DEFAULT_ROLES) for (const p of r.permissions) {

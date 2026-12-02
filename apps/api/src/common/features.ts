@@ -67,7 +67,7 @@ export const FEATURES: FeatureDef[] = [
   },
   {
     key: 'internal_messages', version: '1.4', label: 'Messagerie interne',
-    description: "Responsable direct de chaque employé, conversations privées entre un employé et son responsable, annonces d'un responsable à toute son équipe avec suivi des lectures, pièces jointes (photo ou PDF) et pastille des messages non lus.",
+    description: "Communication entre tous les employés : messages directs, groupes, canaux (toute l'entreprise, par service, par équipe), annonces d'un responsable à toute son équipe avec suivi des lectures, pièces jointes (photo ou PDF) et pastille des messages non lus.",
     // Fonction de la base : la plateforme sait si la messagerie a servi sans pouvoir lire les messages.
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT messages_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },

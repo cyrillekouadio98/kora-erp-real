@@ -373,9 +373,14 @@ export interface ExpenseClaimTable {
 }
 export interface ExpenseReceiptTable { company_id: string; claim_id: string; mime: string; data: Buffer; updated_at: Generated<Date>; }
 
-export interface ConversationTable { company_id: string; id: Generated<string>; employee_id: string; manager_employee_id: string; last_message_at: TsNullable; created_at: Generated<Date>; }
+export interface ConversationTable {
+  company_id: string; id: Generated<string>; kind: 'direct' | 'group' | 'channel'; title: string | null; scope: 'company' | 'department' | 'team' | null; scope_value: string | null;
+  direct_key: string | null; created_by_employee_id: string | null; last_message_at: TsNullable; archived_at: TsNullable; created_at: Generated<Date>;
+}
+export interface ConversationMemberTable {
+  company_id: string; conversation_id: string; employee_id: string; role: Generated<'member' | 'admin'>; joined_at: Generated<Date>; left_at: TsNullable; last_read_at: TsNullable;
+}
 export interface ConversationMessageTable { company_id: string; id: Generated<string>; conversation_id: string; sender_employee_id: string; sender_user_id: string | null; body: Generated<string>; created_at: Generated<Date>; }
-export interface ConversationReadTable { company_id: string; conversation_id: string; employee_id: string; last_read_at: Generated<Date>; }
 export interface AnnouncementTable { company_id: string; id: Generated<string>; author_employee_id: string; author_user_id: string | null; title: string; body: string; archived_at: TsNullable; created_at: Generated<Date>; }
 export interface AnnouncementRecipientTable { company_id: string; announcement_id: string; employee_id: string; read_at: TsNullable; }
 export interface MessageAttachmentTable {
@@ -397,5 +402,5 @@ export interface DB {
   stock_movement: StockMovementTable; warehouse: WarehouseTable; stock_level: StockLevelTable; stock_document: StockDocumentTable; stock_document_line: StockDocumentLineTable;
   employee: EmployeeTable; employee_photo: EmployeePhotoTable; contact_logo: ContactLogoTable; company_logo: CompanyLogoTable; site: SiteTable; appointment: AppointmentTable; appointment_attendee: AppointmentAttendeeTable; evaluation_campaign: EvaluationCampaignTable; evaluation: EvaluationTable; payroll_settings: PayrollSettingsTable; payroll_run: PayrollRunTable; payslip: PayslipTable;
   email_message: EmailMessageTable; platform_mail_settings: PlatformMailSettingsTable; company_feature: CompanyFeatureTable; company_module: CompanyModuleTable; stock_lot: StockLotTable; product_unit: ProductUnitTable; price_list: PriceListTable; price_list_item: PriceListItemTable; bank_statement_line: BankStatementLineTable; fixed_asset: FixedAssetTable; fixed_asset_depreciation: FixedAssetDepreciationTable; opportunity: OpportunityTable; opportunity_activity: OpportunityActivityTable; dunning_settings: DunningSettingsTable; expense_claim: ExpenseClaimTable; expense_receipt: ExpenseReceiptTable; stock_movement_lot: StockMovementLotTable; password_reset: PasswordResetTable; document_share: DocumentShareTable; fiscal_year_closing: FiscalYearClosingTable; leave_request: LeaveRequestTable;
-  conversation: ConversationTable; conversation_message: ConversationMessageTable; conversation_read: ConversationReadTable; announcement: AnnouncementTable; announcement_recipient: AnnouncementRecipientTable; message_attachment: MessageAttachmentTable;
+  conversation: ConversationTable; conversation_message: ConversationMessageTable; conversation_member: ConversationMemberTable; announcement: AnnouncementTable; announcement_recipient: AnnouncementRecipientTable; message_attachment: MessageAttachmentTable;
 }

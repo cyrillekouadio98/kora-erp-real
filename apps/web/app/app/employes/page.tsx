@@ -294,7 +294,7 @@ function Employees() {
               <Field label="Service" value={edit.department ?? ''} onChange={set('department')} />
               {messaging && chart && <label className="field">Responsable direct<select className="input" value={edit.managerId ?? ''} onChange={set('managerId')}>
                 <option value="">— Aucun —</option>{chart.filter((x) => x.id !== edit.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-                <span className="small muted">Ils échangent en privé dans Messages ; ses annonces parviennent à l’employé.</span></label>}
+                <span className="small muted">L’employé reçoit ses annonces et rejoint le canal de son équipe dans Messages.</span></label>}
               {sites.length > 1 && <label className="field">Site d'affectation<select className="input" value={edit.siteId ?? ''} onChange={set('siteId')}>
                 {!edit.id && <option value="">— Site affiché —</option>}{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
               <label className="field">Contrat<select className="input" value={edit.contractType} onChange={set('contractType')}>{Object.entries(CONTRACTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>

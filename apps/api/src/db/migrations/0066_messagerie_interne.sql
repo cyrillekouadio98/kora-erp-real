@@ -1,9 +1,14 @@
 -- =====================================================================
 -- Kora ERP — Migration 0066 : messagerie interne (fonctionnalité « internal_messages », désactivée par défaut)
--- Hiérarchie : chaque employé peut avoir un responsable direct (un autre employé de l'entreprise).
--- Conversations privées entre un employé et son responsable direct : seuls les deux participants les lisent,
--- ni le propriétaire ni les RH. Annonces d'un responsable à toute sa branche (équipes de ses subordonnés
--- comprises), destinataires figés à la publication avec leur date de lecture. Pièces jointes : image ou PDF, 5 Mo au plus.
+-- Moyen de communication entre tous les employés qui ont un espace Kora :
+--  - messages directs entre deux employés ;
+--  - groupes créés par n'importe quel employé (le créateur les administre) ;
+--  - canaux : toute l'entreprise et par service (créés par les RH ou la direction), par équipe (automatique :
+--    un responsable et toute sa branche). Les membres d'un canal sont calculés à chaque accès d'après la fiche
+--    employé (service, responsable) : arrivées, départs et mutations suivent sans intervention ;
+--  - annonces d'un responsable à toute sa branche, avec suivi des lectures ;
+--  - pièces jointes photo ou PDF, 5 Mo au plus.
+-- Seuls les membres lisent une conversation : ni le propriétaire ni les RH ne lisent celles des autres.
 -- =====================================================================
 
 ALTER TABLE employee ADD COLUMN manager_id uuid,
@@ -11,21 +16,43 @@ ALTER TABLE employee ADD COLUMN manager_id uuid,
   ADD CONSTRAINT employee_manager_not_self CHECK (manager_id IS NULL OR manager_id <> id);
 CREATE INDEX employee_manager_idx ON employee (company_id, manager_id) WHERE manager_id IS NOT NULL;
 
--- Un fil par paire (employé, responsable direct).
+-- Conversation : directe (une seule par paire d'employés), groupe ou canal (un seul par portée).
 CREATE TABLE conversation (
-  company_id          uuid NOT NULL REFERENCES company(id) ON DELETE CASCADE,
-  id                  uuid NOT NULL DEFAULT gen_random_uuid(),
-  employee_id         uuid NOT NULL,
-  manager_employee_id uuid NOT NULL,
-  last_message_at     timestamptz,
-  created_at          timestamptz NOT NULL DEFAULT now(),
+  company_id             uuid NOT NULL REFERENCES company(id) ON DELETE CASCADE,
+  id                     uuid NOT NULL DEFAULT gen_random_uuid(),
+  kind                   text NOT NULL CHECK (kind IN ('direct', 'group', 'channel')),
+  title                  text CHECK (title IS NULL OR length(trim(title)) BETWEEN 1 AND 80),
+  scope                  text CHECK (scope IN ('company', 'department', 'team')),
+  scope_value            text,
+  direct_key             text,
+  created_by_employee_id uuid,
+  last_message_at        timestamptz,
+  archived_at            timestamptz,
+  created_at             timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (company_id, id),
-  UNIQUE (company_id, employee_id, manager_employee_id),
-  CHECK (employee_id <> manager_employee_id),
-  FOREIGN KEY (company_id, employee_id) REFERENCES employee (company_id, id) ON DELETE CASCADE,
-  FOREIGN KEY (company_id, manager_employee_id) REFERENCES employee (company_id, id) ON DELETE CASCADE
+  FOREIGN KEY (company_id, created_by_employee_id) REFERENCES employee (company_id, id) ON DELETE SET NULL (created_by_employee_id),
+  CHECK ((kind = 'direct') = (direct_key IS NOT NULL)),
+  CHECK ((kind = 'channel') = (scope IS NOT NULL)),
+  CHECK (kind <> 'group' OR title IS NOT NULL),
+  CHECK (scope IS NULL OR (scope = 'company') = (scope_value IS NULL))
 );
-CREATE INDEX conversation_manager_idx ON conversation (company_id, manager_employee_id);
+CREATE UNIQUE INDEX conversation_direct_uq ON conversation (company_id, direct_key) WHERE kind = 'direct';
+CREATE UNIQUE INDEX conversation_channel_uq ON conversation (company_id, scope, lower(coalesce(scope_value, ''))) WHERE kind = 'channel' AND archived_at IS NULL;
+
+-- Membres des directs et des groupes ; pour un canal, seulement l'état de lecture de ceux qui y ont accès.
+CREATE TABLE conversation_member (
+  company_id      uuid NOT NULL,
+  conversation_id uuid NOT NULL,
+  employee_id     uuid NOT NULL,
+  role            text NOT NULL DEFAULT 'member' CHECK (role IN ('member', 'admin')),
+  joined_at       timestamptz NOT NULL DEFAULT now(),
+  left_at         timestamptz,
+  last_read_at    timestamptz,
+  PRIMARY KEY (company_id, conversation_id, employee_id),
+  FOREIGN KEY (company_id, conversation_id) REFERENCES conversation (company_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (company_id, employee_id) REFERENCES employee (company_id, id) ON DELETE CASCADE
+);
+CREATE INDEX conversation_member_employee_idx ON conversation_member (company_id, employee_id) WHERE left_at IS NULL;
 
 CREATE TABLE conversation_message (
   company_id         uuid NOT NULL,
@@ -40,17 +67,6 @@ CREATE TABLE conversation_message (
   FOREIGN KEY (company_id, sender_employee_id) REFERENCES employee (company_id, id) ON DELETE CASCADE
 );
 CREATE INDEX conversation_message_idx ON conversation_message (company_id, conversation_id, created_at);
-
--- Dernière lecture de chaque participant : compte des messages non lus.
-CREATE TABLE conversation_read (
-  company_id      uuid NOT NULL,
-  conversation_id uuid NOT NULL,
-  employee_id     uuid NOT NULL,
-  last_read_at    timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (company_id, conversation_id, employee_id),
-  FOREIGN KEY (company_id, conversation_id) REFERENCES conversation (company_id, id) ON DELETE CASCADE,
-  FOREIGN KEY (company_id, employee_id) REFERENCES employee (company_id, id) ON DELETE CASCADE
-);
 
 CREATE TABLE announcement (
   company_id         uuid NOT NULL REFERENCES company(id) ON DELETE CASCADE,
@@ -99,14 +115,14 @@ CREATE INDEX message_attachment_announcement_idx ON message_attachment (company_
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['conversation','conversation_message','conversation_read','announcement','announcement_recipient','message_attachment']
+  FOREACH t IN ARRAY ARRAY['conversation','conversation_member','conversation_message','announcement','announcement_recipient','message_attachment']
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format('CREATE POLICY %I ON %I FOR ALL TO kora_app USING (company_id = app_company_id()) WITH CHECK (company_id = app_company_id())', t || '_tenant', t);
   END LOOP;
 END $$;
-GRANT SELECT, INSERT, UPDATE ON conversation, conversation_message, conversation_read, announcement, announcement_recipient TO kora_app;
+GRANT SELECT, INSERT, UPDATE ON conversation, conversation_member, conversation_message, announcement, announcement_recipient TO kora_app;
 GRANT SELECT, INSERT ON message_attachment TO kora_app;
 
 -- La console éditeur sait si la messagerie a servi (elle ne se désactive plus), sans pouvoir lire les messages.
@@ -123,3 +139,4 @@ CREATE OR REPLACE FUNCTION pg_temp.grant_to_role(role_key text, perms text[]) RE
 $$;
 SELECT pg_temp.grant_to_role(k, ARRAY['messages.self'])
   FROM unnest(ARRAY['owner','director','accountant','finance_manager','cashier','sales_rep','storekeeper','hr_manager','payroll_manager','employee']) k;
+SELECT pg_temp.grant_to_role(k, ARRAY['messages.admin']) FROM unnest(ARRAY['owner','director','hr_manager']) k;
