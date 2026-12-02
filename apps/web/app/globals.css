@@ -1007,7 +1007,10 @@ table.import-map .req { color: var(--crit); }
 a.pulse-card:hover { transform: translateY(-3px); border-color: rgba(242, 169, 59, .6); }
 .pulse-sales { background: linear-gradient(150deg, rgba(74, 58, 181, .85), rgba(123, 92, 240, .55)); border-color: rgba(180, 165, 255, .4); }
 .pulse-label { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #d9d3f5; }
-.pulse-value { white-space: nowrap; font-size: clamp(22px, 2.6vw, 34px); font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+/* Le montant tient toujours dans sa carte : la taille suit la largeur de la carte (unités de conteneur) et le
+   nombre de caractères (--len, posé par la page), entre 16 et 34 px. */
+.pulse-card { container-type: inline-size; }
+.pulse-value { white-space: nowrap; font-size: clamp(16px, calc(155cqi / var(--len, 12)), 34px); font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .pulse-meta { font-size: 13.5px; color: #d9d3f5; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .pulse-meta b { padding: 2px 8px; border-radius: 999px; font-size: 12.5px; }
 .pulse-meta b.up { background: rgba(92, 198, 139, .22); color: #9ff0c2; }

@@ -84,7 +84,7 @@ export default function Home() {
         <section className="pulse-grid" aria-label="Pouls du jour">
           {s && <Link href={can('reports.read') ? '/app/point-journalier' : can('pos.read') ? '/app/pos/rapports' : '/app/ventes/factures'} className="pulse-card pulse-sales">
             <span className="pulse-label">Ventes du jour</span>
-            <span className="pulse-value">{money(s.today)}</span>
+            <span className="pulse-value" style={{ '--len': money(s.today).length } as React.CSSProperties}>{money(s.today)}</span>
             <span className="pulse-meta">
               {delta !== null && <b className={delta >= 0 ? 'up' : 'down'}>{delta >= 0 ? '▲' : '▼'} {Math.abs(delta)} %</b>}
               {[s.tickets ? `${s.tickets} ticket${s.tickets > 1 ? 's' : ''}` : '', s.invoices ? `${s.invoices} facture${s.invoices > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') || 'Aucune vente encore'}
@@ -94,7 +94,7 @@ export default function Home() {
           </Link>}
           {pulse.cash && <Link href="/app/tresorerie/caisse" className="pulse-card">
             <span className="pulse-label">Espèces en caisse</span>
-            <span className="pulse-value">{money(pulse.cash.balance)}</span>
+            <span className="pulse-value" style={{ '--len': money(pulse.cash.balance).length } as React.CSSProperties}>{money(pulse.cash.balance)}</span>
             <span className="pulse-meta">{pulse.cash.inDrawers ? `dont ${money(pulse.cash.inDrawers)} encaissés par ${registers.length > 1 ? 'les caisses ouvertes' : registers[0]?.name ?? 'la caisse ouverte'}` : registers.length ? `${registers.map((r) => r.name).join(', ')} ouverte${registers.length > 1 ? 's' : ''}` : 'Caisses et coffres'}</span>
           </Link>}
           <div className="pulse-card pulse-todo">
