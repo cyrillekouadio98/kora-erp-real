@@ -263,7 +263,17 @@ a.chain-step:hover { border-color: var(--accent); }
   .fiche-head { background: #eef3fa; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .fiche th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .fiche-scroll { overflow: visible; }
+  /* Tout le bulletin tient dans la largeur d'une feuille A4 : la colonne ne s'élargit plus au contenu
+     et la fenêtre (overflow: auto à l'écran) ne coupe plus ce qui dépasse. */
+  body:has(.print-area) .main > .wrap { page: payslip; }
+  .modal:has(.print-area) { overflow: visible; display: block; }
+  .fiche { grid-template-columns: minmax(0, 1fr); width: 100%; font-size: 9.5px; }
+  .fiche th, .fiche td { font-size: 9.5px; }
+  .fiche-cumuls td.fiche-net { font-size: 12px; }
+  .fiche-company { font-size: 20px; }
+  .fiche-head { padding: 10px 14px; }
 }
+@page payslip { size: A4 portrait; margin: 10mm; }
 
 /* Tampon d'encaissement sur la facture : « Payée » ou « Partiellement réglée » */
 .stamp { display: inline-grid; justify-items: center; gap: 1px; margin: 8px 0 6px; padding: 5px 14px; border: 2.5px solid currentColor; border-radius: 6px; transform: rotate(-3deg); line-height: 1.2; }
