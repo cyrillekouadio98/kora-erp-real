@@ -307,8 +307,8 @@ function Employees() {
               <label className="field">Contrat<select className="input" value={edit.contractType} onChange={set('contractType')}>{Object.entries(CONTRACTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
                 {CHARGE_FREE_CONTRACTS.includes(edit.contractType) && <span className="small muted">Sans charges sociales ni fiscales, sans congés payés : le net à payer est égal au brut.</span>}</label>
               <Field label="N° CNPS" value={edit.cnpsNumber ?? ''} onChange={set('cnpsNumber')} />
-              <Field label="Date d'embauche" type="date" required value={edit.hireDate} onChange={set('hireDate')} />
-              <Field label="Date de sortie (le cas échéant)" type="date" value={edit.endDate ?? ''} onChange={set('endDate')} />
+              <Field label="Date de début du contrat" type="date" required value={edit.hireDate} onChange={set('hireDate')} />
+              <Field label={['cdd', 'stage'].includes(edit.contractType) ? 'Date de fin du contrat' : 'Date de fin du contrat (le cas échéant)'} type="date" min={edit.hireDate} value={edit.endDate ?? ''} onChange={set('endDate')} />
               <label className="field">Situation de famille<select className="input" value={edit.maritalStatus} onChange={set('maritalStatus')}>{Object.entries(MARITAL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
               <Field label="Enfants à charge" type="number" min={0} max={20} value={edit.children} onChange={set('children')} />
               <Field label="Parts fiscales (vide : calcul automatique)" type="number" min={1} max={5} step={0.5} value={edit.partsOverride} onChange={set('partsOverride')} />

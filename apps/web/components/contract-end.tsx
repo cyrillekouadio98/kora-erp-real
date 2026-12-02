@@ -18,9 +18,9 @@ function seniority(from: string, to: string) {
 }
 
 /**
- * Vue « Fin de contrat » de la fiche employé : échéance du contrat, date et motif de sortie, aperçu des
+ * Vue « Fin de contrat » de la fiche employé : dates de début et de fin du contrat, date et motif de sortie, aperçu des
  * indemnités de départ (calcul indicatif du solde de tout compte) et accès au reçu imprimable.
- * La date de sortie choisie remplit la fiche ; elle n'est enregistrée qu'avec le bouton « Enregistrer ».
+ * La date de fin choisie remplit la fiche ; elle n'est enregistrée qu'avec le bouton « Enregistrer ».
  */
 export function ContractEnd({ e, onEndDate, salaries, editable }: { e: any; onEndDate: (v: string) => void; salaries: boolean; editable: boolean }) {
   const [reason, setReason] = useState(e.contractType === 'cdd' && e.endDate ? 'end_of_contract' : 'resignation');
@@ -42,12 +42,11 @@ export function ContractEnd({ e, onEndDate, salaries, editable }: { e: any; onEn
     <div className="contract-end">
       <section className="ce-status">
         <div><span className="small muted">Contrat</span><b>{CONTRACTS[e.contractType] ?? e.contractType}</b></div>
-        <div><span className="small muted">Embauché le</span><b>{date(e.hireDate)}</b></div>
+        <div><span className="small muted">Début du contrat</span><b>{date(e.hireDate)}</b></div>
+        <div><span className="small muted">Fin du contrat</span>
+          {saved ? <b>{date(saved)} {left ? <Pill>Terminé</Pill> : <Pill tone={daysLeft! <= 30 ? 'warn' : 'ok'}>{daysLeft === 0 ? "Aujourd'hui" : `Dans ${daysLeft} jour${daysLeft! > 1 ? 's' : ''}`}</Pill>}</b>
+            : <b>{fixedTerm ? <Pill tone="warn">À renseigner</Pill> : 'Sans terme'}</b>}</div>
         <div><span className="small muted">Ancienneté</span><b>{e.hireDate ? seniority(e.hireDate, left ? saved! : today()) : '—'}</b></div>
-        <div><span className="small muted">Échéance</span>
-          {left ? <b><Pill>Sorti le {date(saved)}</Pill></b>
-            : saved ? <b><Pill tone={daysLeft! <= 30 ? 'warn' : 'ok'}>{daysLeft === 0 ? "Aujourd'hui" : `Dans ${daysLeft} jour${daysLeft! > 1 ? 's' : ''}`}</Pill> {date(saved)}</b>
-            : <b>{fixedTerm ? <Pill tone="warn">Date de fin à renseigner</Pill> : 'Sans terme'}</b>}</div>
       </section>
       {fixedTerm && !saved && <Alert kind="info">Un contrat {e.contractType === 'cdd' ? 'à durée déterminée' : 'de stage'} doit avoir une date de fin : renseignez-la ci-dessous.</Alert>}
 
@@ -57,11 +56,11 @@ export function ContractEnd({ e, onEndDate, salaries, editable }: { e: any; onEn
         <Field label="Date de fin du contrat" type="date" min={e.hireDate} value={end} onChange={(ev) => setEnd(ev.target.value)} />
       </div>
       <div className="row">
-        {editable && <button type="button" className="btn" disabled={!valid || end === (e.endDate || '')} onClick={() => onEndDate(end)}>Fixer la sortie au {date(end)}</button>}
-        {editable && e.endDate && <button type="button" className="btn" onClick={() => onEndDate('')}>Retirer la date de sortie</button>}
+        {editable && <button type="button" className="btn" disabled={!valid || end === (e.endDate || '')} onClick={() => onEndDate(end)}>Fixer la fin du contrat au {date(end)}</button>}
+        {editable && e.endDate && <button type="button" className="btn" onClick={() => onEndDate('')}>Retirer la date de fin</button>}
         {salaries && <button type="button" className="btn primary" disabled={busy || !valid} onClick={compute}>{busy ? 'Calcul…' : 'Calculer les indemnités'}</button>}
       </div>
-      {e.endDate !== (saved ?? '') && <Alert kind="warn">Date de sortie {e.endDate ? `fixée au ${date(e.endDate)}` : 'retirée'} : cliquez sur « Enregistrer » pour la prendre en compte. {e.endDate ? "L'employé ne figurera plus dans les paies après cette date." : ''}</Alert>}
+      {e.endDate !== (saved ?? '') && <Alert kind="warn">Date de fin du contrat {e.endDate ? `fixée au ${date(e.endDate)}` : 'retirée'} : cliquez sur « Enregistrer » pour la prendre en compte. {e.endDate ? "L'employé ne figurera plus dans les paies après cette date." : ''}</Alert>}
       <Alert>{error}</Alert>
 
       {r && (
