@@ -307,7 +307,9 @@ export class PayrollService {
 
   async getRun(t: TenantInfo, id: string) {
     this.assertSalaries(t);
-    return this.db.tenant(t.ctx, async (trx) => {
+    // La permission « voir les salaires et bulletins de tous les employés » vaut pour toute l'entreprise : un utilisateur
+    // limité à certains sites lit quand même toute la paie (cumuls et congés relisent la fiche de chaque employé).
+    return this.db.tenant({ ...t.ctx, siteIds: undefined }, async (trx) => {
       const r = await this.run(trx, id);
       const slips = await trx.selectFrom('payslip').selectAll().where('run_id', '=', id).execute();
       const payslips = (await Promise.all(slips.map(async (s) => ({
