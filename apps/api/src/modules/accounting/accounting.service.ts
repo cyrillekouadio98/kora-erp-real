@@ -407,6 +407,9 @@ export class AccountingService {
         source_id: null, reversal_of: null, number: null, reversed_by: null, created_by: t.ctx.userId, posted_by: null,
       }).returning('id').executeTakeFirstOrThrow();
       await this.writeLines(trx, t, copy.id, lines.map((l) => ({ account: l.account_code, contactId: l.contact_id, label: l.label, debit: Number(l.debit), credit: Number(l.credit) })));
+      // La copie à corriger garde ses pièces justificatives.
+      await sql`INSERT INTO journal_attachment (company_id, entry_id, file_name, mime, size, data, uploaded_by, created_at)
+        SELECT company_id, ${copy.id}::uuid, file_name, mime, size, data, uploaded_by, created_at FROM journal_attachment WHERE entry_id = ${id}::uuid`.execute(trx);
       await this.audit.tenant(trx, t.ctx, { action: 'accounting.entry_reset_to_draft', entityType: 'journal_entry', entityId: id, data: { number: e.number, draft: copy.id } });
       return copy.id;
     });
@@ -479,7 +482,8 @@ export class AccountingService {
   async entries(t: TenantInfo, f: { journal?: string; from?: string; to?: string; q?: string; status?: string }) {
     return this.db.tenant(t.ctx, async (trx) => {
       let q = trx.selectFrom('journal_entry as e').select(['e.id', 'e.journal_code as journal', 'e.number', 'e.date', 'e.label', 'e.reference', 'e.status', 'e.source_type as sourceType', 'e.source_id as sourceId', 'e.reversed_by as reversedBy',
-        (eb) => eb.selectFrom('journal_line as l').whereRef('l.entry_id', '=', 'e.id').select((x) => x.fn.sum<string>('l.debit').as('s')).as('total')])
+        (eb) => eb.selectFrom('journal_line as l').whereRef('l.entry_id', '=', 'e.id').select((x) => x.fn.sum<string>('l.debit').as('s')).as('total'),
+        (eb) => eb.selectFrom('journal_attachment as a').whereRef('a.entry_id', '=', 'e.id').select(sql<number>`count(*)::int`.as('n')).as('attachments')])
         .orderBy('e.date', 'desc').orderBy('e.created_at', 'desc').limit(2000);
       if (f.journal) q = q.where('e.journal_code', '=', f.journal);
       if (f.from) q = q.where('e.date', '>=', f.from);
@@ -495,7 +499,7 @@ export class AccountingService {
         .select(['l.entry_id', 'l.account_code as account', 'c.name as contactName', 'l.label', 'l.debit', 'l.credit'])
         .where('l.entry_id', 'in', entries.map((e) => e.id)).orderBy('l.position').execute() : [];
       return entries.map((e) => ({
-        ...e, total: Number(e.total ?? 0),
+        ...e, total: Number(e.total ?? 0), attachments: e.attachments ?? 0,
         lines: lines.filter((l) => l.entry_id === e.id).map(({ entry_id: _e, ...l }) => ({ ...l, debit: Number(l.debit), credit: Number(l.credit) })),
       }));
     });

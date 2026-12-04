@@ -9,6 +9,7 @@ import { Formation } from '@/components/formation';
 import { FixedAssets } from '@/components/fixed-assets';
 import { Lettering } from '@/components/lettering';
 import { YearEnd } from '@/components/year-end';
+import { Clip, EntryAttachments } from '@/components/entry-attachments';
 import { CounterpartSelect } from '@/components/opening-counterpart';
 import { Alert, Field, Pill, useAction } from '@/components/ui';
 
@@ -200,9 +201,10 @@ function EntryEditor({ modal, setModal, accounts, accountName, error }: { modal:
 }
 
 function Entries({ period, version, onEdit, onReverse, changed }: { period: any; version: number; onEdit: (e: any) => void; onReverse: (e: any) => void; changed: () => void }) {
-  const { can, ctx } = useSession();
+  const { can, ctx, has } = useSession();
   const writable = !ctx?.readOnly;
   const [f, setF] = useState({ journal: '', q: '', status: '' });
+  const [pieces, setPieces] = useState<any>(null);
   const { busy, error, run } = useAction();
   const params = new URLSearchParams(Object.entries({ ...period, ...f }).filter(([, v]) => v) as [string, string][]).toString();
   const { data: rows } = useLatest<any[]>(`/company/accounting/entries?${params}`, [version]);
@@ -228,6 +230,7 @@ function Entries({ period, version, onEdit, onReverse, changed }: { period: any;
               <td style={{ whiteSpace: 'nowrap' }}>{e.number ?? <Pill tone="warn">Brouillon</Pill>}</td>
               <td colSpan={2}><b>{e.label}</b>{e.reference && <span className="small muted"> · pièce {e.reference}</span>}{e.reversedBy && <> <Pill>Contre-passée</Pill></>}</td>
               <td colSpan={2} className="n"><div className="row no-print" style={{ justifyContent: 'flex-end', gap: 6, flexWrap: 'nowrap' }}>
+                {has('entry_attachments') && (e.attachments > 0 || (writable && can('accounting.create'))) && <Clip count={e.attachments} onClick={() => setPieces(e)} />}
                 {e.status === 'draft' && writable && can('accounting.update') && <button className="btn sm" onClick={() => api(`/company/accounting/entries/${e.id}`).then(onEdit)}>Modifier</button>}
                 {e.status === 'draft' && writable && can('accounting.validate') && <button className="btn sm primary" disabled={busy} onClick={() => run(async () => { await api(`/company/accounting/entries/${e.id}/post`, { body: {} }); changed(); })}>Valider</button>}
                 {e.status === 'draft' && writable && can('accounting.cancel') && <button className="btn sm danger" disabled={busy} onClick={() => run(async () => { await api(`/company/accounting/entries/${e.id}`, { method: 'DELETE' }); changed(); })}>Supprimer</button>}
@@ -253,6 +256,7 @@ function Entries({ period, version, onEdit, onReverse, changed }: { period: any;
         {rows && rows.length > 0 && <tfoot><tr><td colSpan={4}><b>Totaux · {rows.length} écriture(s)</b></td><td className="n" style={{ whiteSpace: 'nowrap' }}><b>{money(total('debit'))}</b></td><td className="n" style={{ whiteSpace: 'nowrap' }}><b>{money(total('credit'))}</b></td></tr></tfoot>}
       </table></div>
     </div>
+    {pieces && <EntryAttachments entry={pieces} canAdd={writable && can('accounting.create')} canRemove={writable && can('accounting.update')} onClose={() => setPieces(null)} onChange={changed} />}
     </Report>
   );
 }

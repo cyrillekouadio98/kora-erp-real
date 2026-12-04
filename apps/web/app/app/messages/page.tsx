@@ -1,51 +1,19 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError } from '@/lib/api';
+import { api } from '@/lib/api';
+import { fileSize, upload } from '@/lib/upload';
 import { date } from '@/lib/format';
 import { useSession } from '@/components/session';
 import { Alert, hue, Pill, useAction } from '@/components/ui';
 
-const MAX = 5 * 1024 * 1024;
-const TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 const KINDS: [string, string][] = [['all', 'Tout'], ['direct', 'Directs'], ['group', 'Groupes'], ['channel', 'Canaux']];
 /** Prévient la pastille de la barre du haut qu'il faut relire les non-lus. */
 const ping = () => window.dispatchEvent(new Event('kora:messages'));
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const time = (iso: string) => (new Date(iso).toDateString() === new Date().toDateString() ? clock(iso) : new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' }));
-const size = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} Ko` : `${(n / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`);
+const size = fileSize;
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join('').toUpperCase();
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-
-/** Photo trop lourde : réduite (2 000 px, JPEG) avant l'envoi ; un PDF passe tel quel s'il tient en 5 Mo. */
-async function prepare(file: File): Promise<Blob> {
-  if (!TYPES.includes(file.type)) throw new Error('Pièce jointe non reconnue : photo JPEG, PNG, WebP ou fichier PDF.');
-  if (file.type === 'application/pdf' || file.size <= 1.5 * 1024 * 1024) {
-    if (file.size > MAX) throw new Error('Pièce jointe trop lourde (5 Mo au plus).');
-    return file;
-  }
-  const img = new Image();
-  img.src = URL.createObjectURL(file);
-  await img.decode().catch(() => { throw new Error('Photo illisible.'); });
-  const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
-  const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * scale), height: Math.round(img.height * scale) });
-  canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
-  URL.revokeObjectURL(img.src);
-  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.82));
-  if (!blob || blob.size > MAX) throw new Error('Pièce jointe trop lourde (5 Mo au plus).');
-  return blob;
-}
-
-/** Envoi binaire d'un fichier (corps brut, type dans l'en-tête). */
-async function upload(path: string, file: File, extra: Record<string, string> = {}) {
-  const blob = await prepare(file);
-  const name = blob === file ? file.name : `${file.name.replace(/\.[^.]+$/, '')}.jpg`;
-  const res = await fetch(`/api${path}?${new URLSearchParams({ name, ...extra })}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': blob.type }, body: blob });
-  if (!res.ok) {
-    const e = (await res.json().catch(() => null))?.error ?? {};
-    throw new ApiError(res.status, e.code ?? 'error', e.message ?? (res.status === 413 ? 'Pièce jointe trop lourde (5 Mo au plus).' : "L'envoi a échoué."));
-  }
-  return res.json();
-}
 
 /** Vignette d'une conversation : initiales d'une personne ou d'un groupe, dièse d'un canal. */
 function Badge({ c, small }: { c: { kind: string; title: string }; small?: boolean }) {

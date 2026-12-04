@@ -87,6 +87,11 @@ export const FEATURES: FeatureDef[] = [
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT year_end_adjustments_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
   {
+    key: 'entry_attachments', version: '1.6', label: 'Pièces justificatives des écritures',
+    description: "Joindre à chaque écriture comptable sa pièce justificative (photo ou PDF de la facture, du reçu, du relevé…) : trombone dans la liste des écritures, aperçu, téléchargement ; les pièces d'une période clôturée restent archivées.",
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT entry_attachments_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
+  },
+  {
     key: 'cash_flow', version: '1.6', label: 'Tableau des flux de trésorerie',
     description: "Tableau des flux de trésorerie du SYSCOHADA révisé (méthode indirecte, rubriques FA à FQ) calculé depuis la comptabilité : CAFG, variation du BFR, investissements, financement, trésorerie d'ouverture et de clôture, comparaison avec l'exercice précédent, impression.",
   },
