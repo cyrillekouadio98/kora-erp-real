@@ -8,7 +8,7 @@ import { useSession } from '@/components/session';
 import { Alert, Field, Pill, useAction } from '@/components/ui';
 import { Payslip } from '@/components/payslip';
 
-const INPUTS: [string, string][] = [['overtime', 'Heures supplémentaires (FCFA)'], ['bonus', 'Primes du mois (FCFA)'], ['absenceDays', 'Jours d’absence non rémunérés'],
+const INPUTS: [string, string][] = [['overtime', 'Heures supplémentaires (FCFA)'], ['bonus', 'Primes du mois (FCFA)'], ['exceptionalBonus', 'Prime exceptionnelle, hors brut (FCFA)'], ['absenceDays', 'Jours d’absence non rémunérés'],
   ['advanceDeduction', "Remboursement d'avance (FCFA)"], ['otherDeduction', 'Autres retenues (FCFA)']];
 
 export default function PayrollRunPage() {
@@ -63,7 +63,7 @@ export default function PayrollRunPage() {
             <td className="n">{money(p.totals.advances + p.totals.otherDeductions)}</td><td className="n"><b>{money(p.net)}</b>{p.paidAt && <div><Pill tone="ok">Payé le {date(p.paidAt)}</Pill></div>}</td>
             <td className="n">{money(p.employerCost)}</td>
             <td className="n"><div className="row" style={{ justifyContent: 'flex-end', gap: 6, flexWrap: 'nowrap' }}>
-              {draft && writable && can('payroll.update') && <button className="btn sm" onClick={() => { setError(''); setModal({ type: 'inputs', slip: p, ...p.inputs }); }}>Éléments variables</button>}
+              {draft && writable && can('payroll.update') && <button className="btn sm" onClick={() => { setError(''); setModal({ type: 'inputs', slip: p, ...Object.fromEntries(INPUTS.map(([k]) => [k, 0])), ...p.inputs }); }}>Éléments variables</button>}
               <button className="btn sm" onClick={() => setModal({ type: 'slip', slip: p })}>Bulletin</button>
             </div></td>
           </tr>))}</tbody>

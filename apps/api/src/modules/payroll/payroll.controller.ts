@@ -26,7 +26,7 @@ const EmployeeSchema = z.object({
   siteId: z.string().uuid({ message: 'Site invalide' }).optional(),
 }).strict();
 const InputsSchema = z.object({
-  overtime: money.optional(), bonus: money.optional(), advanceDeduction: money.optional(), otherDeduction: money.optional(),
+  overtime: money.optional(), bonus: money.optional(), exceptionalBonus: money.optional(), advanceDeduction: money.optional(), otherDeduction: money.optional(),
   absenceDays: z.coerce.number().min(0).max(31).optional(),
 }).strict();
 const rate = z.coerce.number().min(0).max(100);

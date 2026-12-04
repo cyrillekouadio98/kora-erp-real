@@ -58,6 +58,7 @@ export function Payslip({ slip, period, company, onClose }: { slip: any; period:
   employer(709, 'Taxe de formation professionnelle continue', line('FPC'));
   rows.push({ n: 901, label: 'Total retenue patronale', erRet: t.socialEmployer + t.taxesEmployer, total: true });
   if (gain('TRA')) rows.push({ n: 902, label: 'Prime de transport', gain: gain('TRA') });
+  if (gain('PEX')) rows.push({ n: 903, label: 'Prime exceptionnelle (hors brut)', gain: gain('PEX') });
 
   // Cumuls : ceux calculés par l'API, sinon ceux du seul bulletin
   const own = { taxable, transport: gain('TRA'), employeeCharges: t.socialEmployee + t.its, employerCharges: t.socialEmployer + t.taxesEmployer, net: slip.net, minutes: MONTHLY_HOURS * ratio * 60 };

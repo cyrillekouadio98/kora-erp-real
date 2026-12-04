@@ -63,6 +63,20 @@ describe('Calcul du bulletin de paie (paramètres par défaut)', () => {
     expect(computePayslip(input({ baseSalary: 200_000, extraSalary: 100_000, absenceDays: 3 }), P).taxable).toBe(320_000);
   });
 
+  it('prime exceptionnelle : hors brut, sans cotisations ni ITS, ajoutée au net à payer', () => {
+    const without = computePayslip(input(), P);
+    const r = computePayslip(input({ exceptionalBonus: 50_000 }), P);
+    expect(r.gross).toBe(without.gross);
+    expect(r.taxable).toBe(without.taxable);
+    expect(r.totals.its).toBe(without.totals.its);
+    expect(r.totals.cnpsEmployee).toBe(without.totals.cnpsEmployee);
+    expect(r.net).toBe(without.net + 50_000);
+    expect(r.totals.employerCost).toBe(without.totals.employerCost + 50_000);
+    expect(r.lines.find((l) => l.code === 'PEX')).toMatchObject({ gain: 50_000 });
+    const free = computePayslip(input({ chargeFree: true, exceptionalBonus: 20_000 }), P);
+    expect(free.net).toBe(free.gross + 20_000);
+  });
+
   it('stage et occasionnel : ni charges sociales ni charges fiscales, le net vaut le brut', () => {
     const r = computePayslip(input({ chargeFree: true, transportAllowance: 30_000, advanceDeduction: 10_000 }), P);
     expect(r.lines.map((l) => l.code)).toEqual(['BASE', 'LOG', 'AVA', 'TRA']);
@@ -144,6 +158,11 @@ describe('Paie : employés, campagne mensuelle, comptabilité, paiement', () => 
     const d = upd.body.declarations;
     expect(d.cnps.total).toBe(d.cnps.retirementEmployee + d.cnps.retirementEmployer + d.cnps.familyBenefits + d.cnps.workAccident);
     expect(d.its.withheld).toBe(49_500 + k.totals.its);
+
+    const pex = (await owner.agent.patch(`/company/payroll/runs/${runId}/payslips/${slip.id}`).send({ exceptionalBonus: 50_000 })).body.payslips.find((p: any) => p.employeeId === kouame);
+    expect(pex.inputs).toMatchObject({ overtime: 20_000, advanceDeduction: 15_000, exceptionalBonus: 50_000 });
+    expect(pex).toMatchObject({ gross: k.gross, taxable: k.taxable, net: k.net + 50_000 });
+    expect(pex.totals.its).toBe(k.totals.its);
   });
 
   it('valide la paie : intangible, et comptabilisée en écriture équilibrée', async () => {
@@ -155,7 +174,7 @@ describe('Paie : employés, campagne mensuelle, comptabilité, paiement', () => 
 
     const entry = (await owner.agent.get('/company/accounting/entries').query({ q: 'Paie de' })).body[0];
     const by = (acc: string) => entry.lines.filter((l: any) => l.account === acc).reduce((s: number, l: any) => s + l.debit - l.credit, 0);
-    expect(by('661000')).toBe(v.body.totals.gross);
+    expect(by('661000')).toBe(v.body.totals.gross + 50_000); // prime exceptionnelle hors brut
     expect(by('422000')).toBe(-v.body.totals.net);
     expect(by('431000')).toBe(-v.body.declarations.cnps.total);
     expect(by('421000')).toBe(-15_000);

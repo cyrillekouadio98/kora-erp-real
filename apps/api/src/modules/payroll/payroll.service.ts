@@ -21,8 +21,8 @@ export interface EmployeeInput {
   paymentMethod?: 'cash' | 'bank_transfer' | 'mobile_money'; bankDetails?: string | null; phone?: string | null; email?: string | null;
   siteId?: string;
 }
-export interface PayslipInputs { overtime: number; bonus: number; absenceDays: number; advanceDeduction: number; otherDeduction: number }
-const NO_INPUTS: PayslipInputs = { overtime: 0, bonus: 0, absenceDays: 0, advanceDeduction: 0, otherDeduction: 0 };
+export interface PayslipInputs { overtime: number; bonus: number; exceptionalBonus: number; absenceDays: number; advanceDeduction: number; otherDeduction: number }
+const NO_INPUTS: PayslipInputs = { overtime: 0, bonus: 0, exceptionalBonus: 0, absenceDays: 0, advanceDeduction: 0, otherDeduction: 0 };
 
 const COLUMNS: Record<string, string> = {
   firstName: 'first_name', lastName: 'last_name', jobTitle: 'job_title', department: 'department', hireDate: 'hire_date', endDate: 'end_date',
@@ -429,7 +429,7 @@ export class PayrollService {
 
   /**
    * Validation : la paie devient intangible et passe en comptabilité au dernier jour du mois :
-   * D 661 salaires bruts, 664 charges sociales, 641 taxes sur salaires / C 422 net à payer, 431 CNPS,
+   * D 661 salaires bruts et primes exceptionnelles hors brut, 664 charges sociales, 641 taxes sur salaires / C 422 net à payer, 431 CNPS,
    * 438 CMU, 447 ITS et taxes, 421 avances et retenues.
    */
   async validate(t: TenantInfo, runId: string) {
@@ -445,6 +445,7 @@ export class PayrollService {
       const entry = await this.accounting.postEntry(trx, t, {
         journal: 'OD', date: periodEnd(run.period), label, sourceType: 'payroll_run', sourceId: runId, lines: [
           { account: '661000', label: `${label} — salaires bruts`, debit: run.totals.gross },
+          { account: '661000', label: `${label} — primes exceptionnelles (hors brut)`, debit: tot('exceptionalBonus') },
           { account: '664000', label: `${label} — charges sociales patronales`, debit: d.cnps.retirementEmployer + d.cnps.familyBenefits + d.cnps.workAccident + d.cmu.employer },
           { account: '641000', label: `${label} — taxes sur salaires`, debit: d.its.employerTax + d.its.apprenticeship + d.its.training },
           { account: '422000', label: `${label} — net à payer`, credit: run.totals.net },

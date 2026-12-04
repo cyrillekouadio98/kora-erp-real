@@ -74,6 +74,8 @@ export const isChargeFree = (contract?: string | null) => !!contract && CHARGE_F
 export interface PayslipInput {
   baseSalary: number; extraSalary?: number; housingAllowance: number; otherAllowances: number; transportAllowance: number;
   overtime: number; bonus: number; absenceDays: number; advanceDeduction: number; otherDeduction: number;
+  /** Prime exceptionnelle versée hors brut : ni cotisations, ni ITS, ni taxes patronales ; elle s'ajoute au net à payer. */
+  exceptionalBonus?: number;
   parts: number; cmuBeneficiaries: number;
   /** Contrat sans charges sociales ni fiscales (stage, occasionnel). */
   chargeFree?: boolean;
@@ -111,6 +113,7 @@ export function computePayslip(input: PayslipInput, p: PayrollParams) {
   const transportTaxable = input.transportAllowance - transportExempt;
   if (transportTaxable) lines.push({ code: 'TRI', label: 'Transport (part imposable)', gain: transportTaxable });
 
+  const exceptional = input.exceptionalBonus ?? 0;
   const taxable = base + input.overtime + input.housingAllowance + input.otherAllowances + input.bonus + transportTaxable;
   const gross = taxable + transportExempt;
 
@@ -118,13 +121,14 @@ export function computePayslip(input: PayslipInput, p: PayrollParams) {
     if (input.advanceDeduction) lines.push({ code: 'AVA', label: "Remboursement d'avance", employee: input.advanceDeduction });
     if (input.otherDeduction) lines.push({ code: 'RET', label: 'Autres retenues', employee: input.otherDeduction });
     if (transportExempt) lines.push({ code: 'TRA', label: 'Indemnité de transport (non imposable)', gain: transportExempt });
+    if (exceptional) lines.push({ code: 'PEX', label: 'Prime exceptionnelle (hors brut)', gain: exceptional });
     const deductions = input.advanceDeduction + input.otherDeduction;
     return {
-      lines, gross, taxable, net: gross - deductions,
+      lines, gross, taxable, net: gross - deductions + exceptional,
       totals: {
         cnpsEmployee: 0, cnpsEmployer: 0, familyBenefits: 0, workAccident: 0, cmuEmployee: 0, cmuEmployer: 0, its: 0, itsGross: 0, itsReduction: 0,
-        employerTax: 0, apprenticeship: 0, training: 0, advances: input.advanceDeduction, otherDeductions: input.otherDeduction,
-        socialEmployee: 0, socialEmployer: 0, taxesEmployer: 0, deductions, employerCost: gross,
+        employerTax: 0, apprenticeship: 0, training: 0, advances: input.advanceDeduction, otherDeductions: input.otherDeduction, exceptionalBonus: exceptional,
+        socialEmployee: 0, socialEmployer: 0, taxesEmployer: 0, deductions, employerCost: gross + exceptional,
       },
     };
   }
@@ -161,23 +165,24 @@ export function computePayslip(input: PayslipInput, p: PayrollParams) {
   if (input.advanceDeduction) lines.push({ code: 'AVA', label: "Remboursement d'avance", employee: input.advanceDeduction });
   if (input.otherDeduction) lines.push({ code: 'RET', label: 'Autres retenues', employee: input.otherDeduction });
   if (transportExempt) lines.push({ code: 'TRA', label: 'Indemnité de transport (non imposable)', gain: transportExempt });
+  if (exceptional) lines.push({ code: 'PEX', label: 'Prime exceptionnelle (hors brut)', gain: exceptional });
 
   const socialEmployee = cnpsEmployee + cmuEmployee;
   const deductions = socialEmployee + its + input.advanceDeduction + input.otherDeduction;
   const socialEmployer = cnpsEmployer + familyBenefits + workAccident + cmuEmployer;
   const taxesEmployer = employerTax + apprenticeship + training;
-  const net = gross - deductions;
+  const net = gross - deductions + exceptional;
   return {
     lines, gross, taxable, net,
     totals: {
       cnpsEmployee, cnpsEmployer, familyBenefits, workAccident, cmuEmployee, cmuEmployer, its, itsGross, itsReduction: Math.min(reduction, itsGross),
-      employerTax, apprenticeship, training, advances: input.advanceDeduction, otherDeductions: input.otherDeduction,
-      socialEmployee, socialEmployer, taxesEmployer, deductions, employerCost: gross + socialEmployer + taxesEmployer,
+      employerTax, apprenticeship, training, advances: input.advanceDeduction, otherDeductions: input.otherDeduction, exceptionalBonus: exceptional,
+      socialEmployee, socialEmployer, taxesEmployer, deductions, employerCost: gross + socialEmployer + taxesEmployer + exceptional,
     },
   };
 }
 
-export type NetToGrossInput = Omit<PayslipInput, 'baseSalary' | 'extraSalary' | 'overtime' | 'bonus' | 'absenceDays' | 'advanceDeduction' | 'otherDeduction'>;
+export type NetToGrossInput = Omit<PayslipInput, 'baseSalary' | 'extraSalary' | 'overtime' | 'bonus' | 'absenceDays' | 'advanceDeduction' | 'otherDeduction' | 'exceptionalBonus'>;
 
 /**
  * Calcul inverse, du net à payer vers le brut : le salaire de base vaut le salaire catégoriel s'il est
