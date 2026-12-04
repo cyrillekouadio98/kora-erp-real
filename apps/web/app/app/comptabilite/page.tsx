@@ -310,14 +310,15 @@ const SOURCE_LINK: Record<string, (id: string) => string> = {
   sales_document: (id) => `/app/ventes/${id}`, purchase_document: (id) => `/app/achats/${id}`, payroll_run: (id) => `/app/paie/fiches/${id}`, treasury_movement: () => '/app/tresorerie',
 };
 
-const VIEWS = [['account', 'Par compte'], ['customer', 'Clients'], ['supplier', 'Fournisseurs']] as const;
+const VIEWS = [['account', 'Par compte'], ['all', 'Tous les tiers'], ['customer', 'Clients'], ['supplier', 'Fournisseurs']] as const;
+type PartyKind = 'all' | 'customer' | 'supplier';
 
 function Ledger({ period, accounts, version }: { period: any; accounts: any[]; version: number }) {
-  const [view, setView] = useState<'account' | 'customer' | 'supplier'>('account');
+  const [view, setView] = useState<(typeof VIEWS)[number][0]>('account');
   const viewPicker = (
-    <label className="field">Vue
-      <select className="input" value={view} onChange={(e) => setView(e.target.value as any)}>
-        {VIEWS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+    <div className="field">Vue
+      <div className="row" role="tablist" aria-label="Vue du grand livre" style={{ gap: 4, flexWrap: 'wrap' }}>
+        {VIEWS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={view === k} className={`btn sm${view === k ? ' primary' : ''}`} onClick={() => setView(k)}>{l}</button>)}</div></div>
   );
   return view === 'account'
     ? <AccountLedger period={period} accounts={accounts} version={version} viewPicker={viewPicker} />
@@ -325,8 +326,9 @@ function Ledger({ period, accounts, version }: { period: any; accounts: any[]; v
 }
 
 /** Situation d'un tiers d'après le solde de son compte (411 débiteur : le client doit ; 401 créditeur : on doit au fournisseur). */
-function situation(kind: 'customer' | 'supplier', closing: number): [string, 'ok' | 'warn' | 'crit' | undefined] {
+function situation(kind: PartyKind, closing: number): [string, 'ok' | 'warn' | 'crit' | undefined] {
   if (!closing) return ['Soldé', 'ok'];
+  if (kind === 'all') return closing > 0 ? ['Nous doit', 'warn'] : ['Nous lui devons', 'warn'];
   if (kind === 'customer') return closing > 0 ? ['À recevoir', 'warn'] : ['Avance du client', undefined];
   return closing < 0 ? ['À payer', 'warn'] : ['Avance au fournisseur', undefined];
 }
@@ -335,22 +337,24 @@ function situation(kind: 'customer' | 'supplier', closing: number): [string, 'ok
  * Grand livre auxiliaire : un tableau de l'état de chaque client (ou fournisseur) sur la période,
  * puis le détail des écritures du tiers choisi, ou de tous les tiers pour l'impression.
  */
-function PartyLedger({ kind, period, version, viewPicker }: { kind: 'customer' | 'supplier'; period: any; version: number; viewPicker: React.ReactNode }) {
+function PartyLedger({ kind, period, version, viewPicker }: { kind: PartyKind; period: any; version: number; viewPicker: React.ReactNode }) {
   const [party, setParty] = useState('');
   const [detail, setDetail] = useState(false);
   const [onlyOpen, setOnlyOpen] = useState(false);
   const { data, error } = useLatest<any>(`/company/accounting/third-party-ledger?kind=${kind}&from=${period.from}&to=${period.to}`, [version]);
-  const who = kind === 'customer' ? 'client' : 'fournisseur';
-  const title = kind === 'customer' ? 'Grand livre des clients' : 'Grand livre des fournisseurs';
+  const who = kind === 'all' ? 'tiers' : kind === 'customer' ? 'client' : 'fournisseur';
+  const whos = kind === 'all' ? 'tiers' : `${who}s`;
+  const Who = kind === 'all' ? 'Tiers' : kind === 'customer' ? 'Client' : 'Fournisseur';
+  const title = kind === 'all' ? 'Grand livre des tiers' : kind === 'customer' ? 'Grand livre des clients' : 'Grand livre des fournisseurs';
   const key = (p: any) => p.id ?? 'none';
   const parties = (data?.parties ?? []).filter((p: any) => !onlyOpen || p.closing);
   const selected = party && data?.parties.find((p: any) => key(p) === party);
   const shown = selected ? [selected] : detail ? parties : [];
   const tools = <>
     {viewPicker}
-    <label className="field" style={{ minWidth: 280 }}>{kind === 'customer' ? 'Client' : 'Fournisseur'}
+    <label className="field" style={{ minWidth: 280 }}>{Who}
       <select className="input" value={party} onChange={(e) => setParty(e.target.value)}>
-        <option value="">Tous les {who}s</option>
+        <option value="">Tous les {whos}</option>
         {data?.parties.map((p: any) => <option key={key(p)} value={key(p)}>{p.code ? `${p.code} · ` : ''}{p.name}</option>)}</select></label>
     {!party && <>
       <label className="row small" style={{ gap: 6, paddingBottom: 8 }}><input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} />Soldes non nuls seulement</label>
@@ -360,9 +364,9 @@ function PartyLedger({ kind, period, version, viewPicker }: { kind: 'customer' |
     <Report title={title} period={`${selected ? `${selected.code ? `${selected.code} — ` : ''}${selected.name} · ` : ''}${between(period)}`} tools={tools}>
       <Alert>{error}</Alert>
       {data && !selected && <div className="card">
-        <header><h2 style={{ fontSize: 15 }}>État des {who}s <span className="muted small">· compte {data.account.code} et sous-comptes</span></h2></header>
+        <header><h2 style={{ fontSize: 15 }}>État des {whos} <span className="muted small">· {kind === 'all' ? 'tous leurs comptes de tiers (classe 4)' : `compte ${data.account.code} et sous-comptes`}</span></h2></header>
         <div className="table-wrap"><table>
-          <thead><tr><th>{kind === 'customer' ? 'Client' : 'Fournisseur'}</th><th className="n">Solde d'ouverture</th><th className="n">Débit</th><th className="n">Crédit</th><th className="n">Solde</th><th>Situation</th></tr></thead>
+          <thead><tr><th>{Who}</th><th className="n">Solde d'ouverture</th><th className="n">Débit</th><th className="n">Crédit</th><th className="n">Solde</th><th>Situation</th></tr></thead>
           <tbody>
             {parties.map((p: any) => {
               const [label, tone] = situation(kind, p.closing);
@@ -374,13 +378,13 @@ function PartyLedger({ kind, period, version, viewPicker }: { kind: 'customer' |
             })}
             {!parties.length && <tr><td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 24 }}>Aucun {who} avec un mouvement ou un solde sur cette période.</td></tr>}
           </tbody>
-          {parties.length > 0 && <tfoot><tr><td><b>Total · {parties.length} {who}(s)</b></td>
+          {parties.length > 0 && <tfoot><tr><td><b>Total · {parties.length} {kind === 'all' ? 'tiers' : `${who}(s)`}</b></td>
             {(['opening', 'totalDebit', 'totalCredit'] as const).map((k) => <td key={k} className="n" style={{ whiteSpace: 'nowrap' }}><b>{money(parties.reduce((s: number, p: any) => s + p[k], 0))}</b></td>)}
             <td className="n" style={{ whiteSpace: 'nowrap' }}><b>{money(Math.abs(parties.reduce((s: number, p: any) => s + p.closing, 0)))}</b></td>
             <td><Pill tone={situation(kind, parties.reduce((s: number, p: any) => s + p.closing, 0))[1]}>{situation(kind, parties.reduce((s: number, p: any) => s + p.closing, 0))[0]}</Pill></td></tr></tfoot>}
         </table></div>
       </div>}
-      {selected && <div className="row no-print"><button className="btn sm" onClick={() => setParty('')}>← Tous les {who}s</button>
+      {selected && <div className="row no-print"><button className="btn sm" onClick={() => setParty('')}>← Tous les {whos}</button>
         <span className="small">Situation : <Pill tone={situation(kind, selected.closing)[1]}>{situation(kind, selected.closing)[0]}</Pill> <b>{money(Math.abs(selected.closing))}</b></span></div>}
       {shown.map((p: any) => (
         <div key={key(p)} className="card gl-account">

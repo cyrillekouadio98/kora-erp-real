@@ -123,6 +123,12 @@ describe('Comptabilité SYSCOHADA', () => {
     expect(fournisseurs.totals.closing).toBe(row('401000').closingDebit - row('401000').closingCredit);
     const one = await tiers('customer', { contactId: customer, from: addDays(today(), 1), to: addDays(today(), 1) });
     expect(one.parties).toEqual([expect.objectContaining({ id: customer, opening: 88200, lines: [], closing: 88200 })]);
+    // Tous les tiers : chaque client et fournisseur sur l'ensemble de ses comptes de tiers, lignes sans tiers exclues.
+    const tous = await tiers('all');
+    expect(tous.account.code).toBe('4');
+    expect(tous.parties.find((p: any) => p.id === customer)).toMatchObject({ closing: 88200 });
+    expect(tous.parties.find((p: any) => p.id === supplier).closing).toBe(fournisseurs.parties.find((p: any) => p.id === supplier).closing);
+    expect(tous.parties.every((p: any) => p.id)).toBe(true);
     expect((await owner.agent.get('/company/accounting/third-party-ledger').query({ kind: 'staff' })).status).toBe(400);
 
     const vat = (await owner.agent.get('/company/accounting/vat').query({ from: addDays(today(), -30), to: today() })).body;

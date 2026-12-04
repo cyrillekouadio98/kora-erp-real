@@ -552,11 +552,15 @@ export class AccountingService {
   /**
    * Grand livre auxiliaire des clients (411…) ou des fournisseurs (401…) : pour chaque tiers, solde d'ouverture,
    * écritures de la période avec solde progressif et solde final. Les lignes sans tiers sont regroupées à part.
+   * « all » : chaque tiers sur l'ensemble des comptes de la classe 4 où il apparaît (client et fournisseur à la fois, avances,
+   * acomptes…) ; seules les lignes rattachées à un tiers comptent.
    */
-  async thirdPartyLedger(t: TenantInfo, f: { kind: 'customer' | 'supplier'; from?: string; to?: string; contactId?: string }) {
+  async thirdPartyLedger(t: TenantInfo, f: { kind: 'all' | 'customer' | 'supplier'; from?: string; to?: string; contactId?: string }) {
     return this.db.tenant(t.ctx, async (trx) => {
-      const root = ACCOUNTS[f.kind].replace(/0+$/, '');
-      const rows = await this.linesQuery(trx, f.to).where('l.account_code', 'like', `${root}%`)
+      const all = f.kind === 'all';
+      const collective = f.kind === 'all' ? null : ACCOUNTS[f.kind];
+      const root = collective ? collective.replace(/0+$/, '') : '4';
+      const rows = await this.linesQuery(trx, f.to).where('l.account_code', 'like', `${root}%`).$if(all, (q) => q.where('l.contact_id', 'is not', null))
         .$if(!!f.contactId, (q) => q.where('l.contact_id', '=', f.contactId!))
         .select(['l.id', 'e.id as entryId', 'e.date', 'e.number', 'e.journal_code as journal', 'l.account_code as account', 'l.label', 'l.contact_id as contactId', 'l.debit', 'l.credit'])
         .orderBy('e.date').orderBy('e.number').execute();
@@ -579,8 +583,9 @@ export class AccountingService {
           totalDebit: round(lines.reduce((s, l) => s + l.debit, 0)), totalCredit: round(lines.reduce((s, l) => s + l.credit, 0)), closing: round(running) };
       }).sort((a, b) => (a.id ? 0 : 1) - (b.id ? 0 : 1) || a.name.localeCompare(b.name, 'fr'));
       const sum = (k: 'opening' | 'totalDebit' | 'totalCredit' | 'closing') => round(parties.reduce((s, p) => s + p[k], 0));
-      const account = await trx.selectFrom('ledger_account').select(['code', 'name']).where('code', '=', ACCOUNTS[f.kind]).executeTakeFirst();
-      return { kind: f.kind, account: account ?? { code: ACCOUNTS[f.kind], name: '' }, parties,
+      const account = !collective ? { code: '4', name: 'Comptes de tiers' }
+        : (await trx.selectFrom('ledger_account').select(['code', 'name']).where('code', '=', collective).executeTakeFirst()) ?? { code: collective, name: '' };
+      return { kind: f.kind, account, parties,
         totals: { opening: sum('opening'), debit: sum('totalDebit'), credit: sum('totalCredit'), closing: sum('closing') } };
     });
   }

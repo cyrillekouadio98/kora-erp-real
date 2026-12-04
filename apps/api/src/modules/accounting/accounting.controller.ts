@@ -199,11 +199,11 @@ export class AccountingController {
   @Get('general-ledger')
   generalLedger(@Tenant() t: TenantInfo, @Query() query: unknown) { return this.accounting.generalLedger(t, parse(Period, query)); }
 
-  /** Grand livre auxiliaire : état de chaque client ou fournisseur. */
+  /** Grand livre auxiliaire : état de chaque client, de chaque fournisseur, ou de chaque tiers sur tous ses comptes de tiers. */
   @Permission('accounting.read') @AllowWhenReadOnly()
   @Get('third-party-ledger')
   thirdPartyLedger(@Tenant() t: TenantInfo, @Query() query: unknown) {
-    return this.accounting.thirdPartyLedger(t, parse(Period.extend({ kind: z.enum(['customer', 'supplier']), contactId: z.string().uuid().optional() }), query));
+    return this.accounting.thirdPartyLedger(t, parse(Period.extend({ kind: z.enum(['all', 'customer', 'supplier']), contactId: z.string().uuid().optional() }), query));
   }
 
   @Permission('accounting.read') @AllowWhenReadOnly()
