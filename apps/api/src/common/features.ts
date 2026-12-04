@@ -76,6 +76,11 @@ export const FEATURES: FeatureDef[] = [
     description: "Chaque utilisateur tient sa liste de tâches et peut en confier à un collègue : échéance, priorité, sous-tâches à cocher, commentaires, et rappel des tâches du jour et en retard sur l'accueil.",
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT tasks_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
+  {
+    key: 'lettering', version: '1.6', label: 'Lettrage des comptes de tiers',
+    description: "Rapproche les factures de leurs règlements et avoirs sur les comptes clients, fournisseurs et autres comptes de tiers : lettrage manuel, lettrage automatique (montants égaux, solde nul), délettrage, et suivi des lignes restant ouvertes par tiers.",
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT lettering_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);

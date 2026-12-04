@@ -35,6 +35,7 @@ import { OpportunitiesController } from './modules/crm/opportunities.controller'
 import { TreasuryService } from './modules/treasury/treasury.service';
 import { FormationService } from './modules/accounting/formation.service';
 import { AccountingController } from './modules/accounting/accounting.controller';
+import { LetteringController } from './modules/accounting/lettering.controller';
 import { AccountingService } from './modules/accounting/accounting.service';
 import { BalancesService } from './modules/accounting/balances.service';
 import { FinancialService } from './modules/accounting/financial.service';
@@ -83,7 +84,7 @@ import { PlatformSupportController, SupportAccessController } from './modules/su
   controllers: [
     HealthController, AuthController, CompaniesController, MembersController, RolesController, BillingController, WebhooksController,
     DevController, AuditController, SupportAccessController, PlatformSupportController, PlatformController, MailSettingsController, FeaturesController, FeaturesOverviewController, ModulesController, ProfilesController, SetupController, ExportController,
-    ContactsController, ProductsController, ProductCategoriesController, PriceListsController, DunningController, SalesController, PurchasesController, TreasuryController, ReconciliationController, ExpensesController, MessagesController, TasksController, AssetsController, OpportunitiesController, AccountingController, RestockController, StockController, PayrollController, DeclarationsController, PublicDocumentsController, EmailsController, LeaveController, DashboardController, JobsController, ReportsController, SitesController, CalendarController, EvaluationsController, PosController, PosPublicController,
+    ContactsController, ProductsController, ProductCategoriesController, PriceListsController, DunningController, SalesController, PurchasesController, TreasuryController, ReconciliationController, ExpensesController, MessagesController, TasksController, AssetsController, OpportunitiesController, AccountingController, LetteringController, RestockController, StockController, PayrollController, DeclarationsController, PublicDocumentsController, EmailsController, LeaveController, DashboardController, JobsController, ReportsController, SitesController, CalendarController, EvaluationsController, PosController, PosPublicController,
   ],
   providers: [
     AuditService, SessionService, AuthService, ProvisioningService, EntitlementService, QuotaService, BillingService, BillingScheduler, SalesService, PurchasesService, TreasuryService, AccountingService, FinancialService, FormationService, BalancesService, StockService, PayrollService, PayrollInsightsService, MailService, DunningService, LeaveService, DashboardService, ReportsService, CalendarService, EvaluationsService, SitesService, SetupService, PosService,
