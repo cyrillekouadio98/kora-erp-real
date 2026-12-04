@@ -82,6 +82,11 @@ export const FEATURES: FeatureDef[] = [
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT lettering_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
   {
+    key: 'year_end_adjustments', version: '1.6', label: 'Régularisations de fin d’exercice',
+    description: "Charges et produits constatés d'avance, factures non parvenues, factures à établir et autres charges à payer : saisie par exercice, écriture au 31/12 et extourne automatique au 01/01, rappel dans la liste de contrôle de la clôture.",
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT year_end_adjustments_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
+  },
+  {
     key: 'cash_flow', version: '1.6', label: 'Tableau des flux de trésorerie',
     description: "Tableau des flux de trésorerie du SYSCOHADA révisé (méthode indirecte, rubriques FA à FQ) calculé depuis la comptabilité : CAFG, variation du BFR, investissements, financement, trésorerie d'ouverture et de clôture, comparaison avec l'exercice précédent, impression.",
   },

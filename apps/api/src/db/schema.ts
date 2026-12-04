@@ -194,7 +194,7 @@ export interface TreasuryAccountTable {
   company_id: string; site_id: Generated<string>; id: Generated<string>; kind: TreasuryKind; name: string; bank_name: string | null; account_number: string | null; ledger_code: string;
   opening_balance: NumDefault; opening_date: ColumnType<string, string | undefined, string>; opening_counterpart: ColumnType<string, string | undefined, string>; archived_at: TsNullable; created_at: Generated<Date>; updated_at: Generated<Date>;
 }
-export type MovementSource = 'sales_payment' | 'purchase_payment' | 'sales_refund' | 'payroll' | 'expense' | 'income' | 'transfer' | 'cash_count' | 'stock_purchase' | 'formation' | 'pos_session' | 'reversal';
+export type MovementSource = 'sales_payment' | 'purchase_payment' | 'sales_refund' | 'payroll' | 'expense' | 'income' | 'transfer' | 'cash_count' | 'stock_purchase' | 'formation' | 'pos_session' | 'reversal' | 'year_end_adjustment' | 'year_end_reversal';
 export interface TreasuryMovementTable {
   company_id: string; id: Generated<string>; account_id: string; date: DateCol; direction: 'in' | 'out'; amount: Num; category: string; label: string;
   contact_id: string | null; source_type: MovementSource; source_id: string | null; transfer_id: string | null; reversal_of: string | null; reversed_by: string | null;
@@ -212,7 +212,7 @@ export interface CompanyFormationStepTable {
 
 export interface LedgerAccountTable { company_id: string; code: string; name: string; is_system: Generated<boolean>; archived_at: TsNullable; created_at: Generated<Date>; }
 export interface JournalTable { company_id: string; code: string; name: string; }
-export type EntrySource = 'manual' | 'sales_document' | 'purchase_document' | 'treasury_movement' | 'treasury_opening' | 'stock_opening' | 'stock_variation' | 'payroll_run' | 'year_closing' | 'formation' | 'fixed_asset' | 'pos_session' | 'reversal';
+export type EntrySource = 'manual' | 'sales_document' | 'purchase_document' | 'treasury_movement' | 'treasury_opening' | 'stock_opening' | 'stock_variation' | 'payroll_run' | 'year_closing' | 'formation' | 'fixed_asset' | 'pos_session' | 'reversal' | 'year_end_adjustment' | 'year_end_reversal';
 export interface JournalEntryTable {
   company_id: string; site_id: string | null; id: Generated<string>; journal_code: string; number: string | null; date: string; label: string; reference: string | null;
   status: Generated<'draft' | 'posted'>; source_type: EntrySource; source_id: string | null; reversal_of: string | null; reversed_by: string | null;
@@ -382,6 +382,11 @@ export interface TaskCommentTable { company_id: string; id: Generated<string>; t
 export interface LetteringTable {
   company_id: string; id: Generated<string>; account_code: string; contact_id: string | null; code: string; amount: Num; auto: Generated<boolean>; created_by: string | null; created_at: Generated<Date>;
 }
+export interface YearEndAdjustmentTable {
+  company_id: string; id: Generated<string>; year: number; kind: 'prepaid_expense' | 'deferred_revenue' | 'supplier_pending' | 'customer_pending' | 'accrued_expense';
+  account_code: string; counterpart_code: string; contact_id: string | null; label: string; amount: Num; status: Generated<'draft' | 'posted'>;
+  entry_id: string | null; reversal_entry_id: string | null; created_by: string | null; posted_by: string | null; posted_at: TsNullable; created_at: Generated<Date>; updated_at: Generated<Date>;
+}
 export interface LetteringLineTable { company_id: string; line_id: string; lettering_id: string; }
 export interface ConversationTable {
   company_id: string; id: Generated<string>; kind: 'direct' | 'group' | 'channel'; title: string | null; scope: 'company' | 'department' | 'team' | null; scope_value: string | null;
@@ -412,6 +417,6 @@ export interface DB {
   stock_movement: StockMovementTable; warehouse: WarehouseTable; stock_level: StockLevelTable; stock_document: StockDocumentTable; stock_document_line: StockDocumentLineTable;
   employee: EmployeeTable; employee_photo: EmployeePhotoTable; contact_logo: ContactLogoTable; company_logo: CompanyLogoTable; site: SiteTable; appointment: AppointmentTable; appointment_attendee: AppointmentAttendeeTable; evaluation_campaign: EvaluationCampaignTable; evaluation: EvaluationTable; payroll_settings: PayrollSettingsTable; payroll_run: PayrollRunTable; payslip: PayslipTable;
   email_message: EmailMessageTable; platform_mail_settings: PlatformMailSettingsTable; company_feature: CompanyFeatureTable; company_module: CompanyModuleTable; stock_lot: StockLotTable; product_unit: ProductUnitTable; price_list: PriceListTable; price_list_item: PriceListItemTable; bank_statement_line: BankStatementLineTable; fixed_asset: FixedAssetTable; fixed_asset_depreciation: FixedAssetDepreciationTable; opportunity: OpportunityTable; opportunity_activity: OpportunityActivityTable; dunning_settings: DunningSettingsTable; expense_claim: ExpenseClaimTable; expense_receipt: ExpenseReceiptTable; stock_movement_lot: StockMovementLotTable; password_reset: PasswordResetTable; document_share: DocumentShareTable; fiscal_year_closing: FiscalYearClosingTable; leave_request: LeaveRequestTable;
-  task: TaskTable; task_item: TaskItemTable; task_comment: TaskCommentTable; lettering: LetteringTable; lettering_line: LetteringLineTable;
+  task: TaskTable; task_item: TaskItemTable; task_comment: TaskCommentTable; lettering: LetteringTable; lettering_line: LetteringLineTable; year_end_adjustment: YearEndAdjustmentTable;
   conversation: ConversationTable; conversation_message: ConversationMessageTable; conversation_member: ConversationMemberTable; announcement: AnnouncementTable; announcement_recipient: AnnouncementRecipientTable; message_attachment: MessageAttachmentTable;
 }

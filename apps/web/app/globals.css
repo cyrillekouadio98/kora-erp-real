@@ -1210,6 +1210,14 @@ label.msg-person { cursor: pointer; }
 .ce-status > div { display: grid; gap: 3px; min-width: 0; }
 .ce-settle { display: grid; gap: 10px; }
 
+/* ---------- Régularisations de fin d'exercice ---------- */
+.year-end { display: grid; gap: 14px; }
+.ye-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.ye-summary > div { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.ye-summary b { font-size: 17px; white-space: nowrap; }
+.ye-form { display: grid; gap: 12px; }
+.ye-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+
 /* ---------- Tableau des flux de trésorerie ---------- */
 .cash-flow { width: 100%; }
 .cash-flow tr.cf-head td { padding-top: 14px; font-weight: 700; color: var(--accent); border-bottom: 1px solid var(--line); }

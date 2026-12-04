@@ -8,13 +8,14 @@ import { ENTRIES_IMPORT } from '@/components/import-configs';
 import { Formation } from '@/components/formation';
 import { FixedAssets } from '@/components/fixed-assets';
 import { Lettering } from '@/components/lettering';
+import { YearEnd } from '@/components/year-end';
 import { CounterpartSelect } from '@/components/opening-counterpart';
 import { Alert, Field, Pill, useAction } from '@/components/ui';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const yearStart = () => `${today().slice(0, 4)}-01-01`;
 const TABS = [['entries', 'Écritures'], ['ledger', 'Grand livre'], ['lettering', 'Lettrage'], ['balance', 'Balances'], ['sheet', 'Bilan'], ['sig', 'Soldes de gestion'], ['result', 'Compte de résultat'], ['cashflow', 'Flux de trésorerie'],
-  ['vat', 'TVA'], ['assets', 'Immobilisations'], ['closing', 'Clôture d\u2019exercice'], ['chart', 'Plan comptable'], ['formation', 'Constitution']] as const;
+  ['vat', 'TVA'], ['assets', 'Immobilisations'], ['adjustments', 'Régularisations'], ['closing', 'Clôture d\u2019exercice'], ['chart', 'Plan comptable'], ['formation', 'Constitution']] as const;
 type Tab = (typeof TABS)[number][0];
 const num = (n: number) => (n ? money(n) : '');
 const between = (p: { from: string; to: string }) => `du ${date(p.from)} au ${date(p.to)}`;
@@ -100,8 +101,8 @@ export default function AccountingPage() {
       <p className="small muted no-print" style={{ margin: 0 }}>Les factures, avoirs, règlements et mouvements de trésorerie sont comptabilisés automatiquement selon le plan SYSCOHADA révisé. Saisissez ici les opérations diverses (reclassements, amortissements, salaires…).</p>
 
       <div className="row no-print" role="tablist" style={{ gap: 6 }}>
-        {TABS.filter(([k]) => (k !== 'assets' || has('fixed_assets')) && (k !== 'lettering' || has('lettering')) && (k !== 'cashflow' || has('cash_flow'))).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`btn sm${tab === k ? ' primary' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
-        {!['chart', 'vat', 'sheet', 'closing', 'formation', 'lettering'].includes(tab) && <div className="row" style={{ marginLeft: 'auto', gap: 8 }}>
+        {TABS.filter(([k]) => (k !== 'assets' || has('fixed_assets')) && (k !== 'lettering' || has('lettering')) && (k !== 'cashflow' || has('cash_flow')) && (k !== 'adjustments' || has('year_end_adjustments'))).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`btn sm${tab === k ? ' primary' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
+        {!['chart', 'vat', 'sheet', 'closing', 'formation', 'lettering', 'adjustments'].includes(tab) && <div className="row" style={{ marginLeft: 'auto', gap: 8 }}>
           <Field label="Du" type="date" value={period.from} onChange={(e) => setPeriod({ ...period, from: e.target.value })} />
           <Field label="Au" type="date" value={period.to} onChange={(e) => setPeriod({ ...period, to: e.target.value })} />
         </div>}
@@ -117,6 +118,7 @@ export default function AccountingPage() {
       {tab === 'cashflow' && has('cash_flow') && <CashFlow period={period} version={version} />}
       {tab === 'sig' && <ManagementBalances period={period} version={version} />}
       {tab === 'assets' && has('fixed_assets') && <FixedAssets changed={changed} />}
+      {tab === 'adjustments' && has('year_end_adjustments') && <YearEnd accounts={accounts} canCreate={writable && can('accounting.create')} canPost={writable && can('accounting.validate')} canCancel={writable && can('accounting.reverse')} canDelete={writable && can('accounting.cancel')} onChange={changed} />}
       {tab === 'closing' && <Closing version={version} changed={changed} />}
       {tab === 'chart' && <Chart accounts={accounts} changed={changed} />}
       {tab === 'formation' && <Formation accounts={accounts} changed={changed} />}

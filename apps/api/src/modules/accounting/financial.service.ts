@@ -169,6 +169,8 @@ export class FinancialService {
     if (pending.length) blocking.push(`${pending.length} opération(s) de l'exercice ne sont pas comptabilisées : lancez la comptabilisation.`);
     const drafts = await trx.selectFrom('journal_entry').select('id').where('status', '=', 'draft').where('date', '<=', end).execute();
     if (drafts.length) blocking.push(`${drafts.length} écriture(s) en brouillon datées de l'exercice : validez-les ou supprimez-les.`);
+    const adjustments = await trx.selectFrom('year_end_adjustment').select('id').where('year', '=', year).where('status', '=', 'draft').execute();
+    if (adjustments.length) blocking.push(`${adjustments.length} régularisation(s) de fin d'exercice saisie(s) mais pas passée(s) : passez-les ou supprimez-les (Comptabilité > Régularisations).`);
 
     const bal = await this.balances(trx, end);
     const totalDebitCredit = [...bal.values()].reduce((s, v) => s + v, 0);
