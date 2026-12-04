@@ -1,5 +1,5 @@
 'use client';
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { date, date as fmtDate, JOURNALS, money } from '@/lib/format';
 import { useSession } from '@/components/session';
@@ -18,6 +18,50 @@ const yearStart = () => `${today().slice(0, 4)}-01-01`;
 const TABS = [['entries', 'Écritures'], ['ledger', 'Grand livre'], ['lettering', 'Lettrage'], ['balance', 'Balances'], ['sheet', 'Bilan'], ['sig', 'Soldes de gestion'], ['result', 'Compte de résultat'], ['cashflow', 'Flux de trésorerie'],
   ['vat', 'TVA'], ['assets', 'Immobilisations'], ['adjustments', 'Régularisations'], ['closing', 'Clôture d\u2019exercice'], ['chart', 'Plan comptable'], ['formation', 'Constitution']] as const;
 type Tab = (typeof TABS)[number][0];
+/** Vues regroupées par thème : un groupe à plusieurs vues s'ouvre en menu déroulant. */
+const GROUPS: { label: string; tabs: Tab[] }[] = [
+  { label: 'Opérations', tabs: ['entries', 'lettering', 'assets'] },
+  { label: 'Livres', tabs: ['ledger', 'balance'] },
+  { label: 'États financiers', tabs: ['sheet', 'result', 'sig', 'cashflow'] },
+  { label: 'TVA', tabs: ['vat'] },
+  { label: 'Fin d\u2019exercice', tabs: ['adjustments', 'closing'] },
+  { label: 'Configuration', tabs: ['chart', 'formation'] },
+];
+const TAB_LABEL = Object.fromEntries(TABS) as Record<Tab, string>;
+
+function TabMenu({ tab, visible, onPick }: { tab: Tab; visible: (k: Tab) => boolean; onPick: (k: Tab) => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) setOpen(null); };
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', close);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); };
+  }, [open]);
+  return (
+    <div ref={ref} className="row tab-menu" role="tablist" style={{ gap: 6 }}>
+      {GROUPS.map((g) => {
+        const items = g.tabs.filter(visible);
+        if (!items.length) return null;
+        const active = items.includes(tab);
+        if (items.length === 1) {
+          return <button key={g.label} type="button" role="tab" aria-selected={active} className={`btn sm${active ? ' primary' : ''}`} onClick={() => { setOpen(null); onPick(items[0]); }}>{TAB_LABEL[items[0]]}</button>;
+        }
+        return (
+          <div key={g.label} className="tab-group">
+            <button type="button" aria-haspopup="menu" aria-expanded={open === g.label} className={`btn sm${active ? ' primary' : ''}`} onClick={() => setOpen(open === g.label ? null : g.label)}>
+              {g.label}{active && <span className="tab-current"> · {TAB_LABEL[tab]}</span>}
+              <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+            {open === g.label && (
+              <div className="tab-pop" role="menu">
+                {items.map((k) => <button key={k} type="button" role="menuitem" className={k === tab ? 'on' : undefined} onClick={() => { setOpen(null); onPick(k); }}>{TAB_LABEL[k]}</button>)}
+              </div>)}
+          </div>);
+      })}
+    </div>
+  );
+}
 const num = (n: number) => (n ? money(n) : '');
 const between = (p: { from: string; to: string }) => `du ${date(p.from)} au ${date(p.to)}`;
 const CompanyCtx = createContext<any>(null);
@@ -101,8 +145,8 @@ export default function AccountingPage() {
       )}
       <p className="small muted no-print" style={{ margin: 0 }}>Les factures, avoirs, règlements et mouvements de trésorerie sont comptabilisés automatiquement selon le plan SYSCOHADA révisé. Saisissez ici les opérations diverses (reclassements, amortissements, salaires…).</p>
 
-      <div className="row no-print" role="tablist" style={{ gap: 6 }}>
-        {TABS.filter(([k]) => (k !== 'assets' || has('fixed_assets')) && (k !== 'lettering' || has('lettering')) && (k !== 'cashflow' || has('cash_flow')) && (k !== 'adjustments' || has('year_end_adjustments'))).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`btn sm${tab === k ? ' primary' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
+      <div className="row no-print" style={{ gap: 6 }}>
+        <TabMenu tab={tab} onPick={setTab} visible={(k) => (k !== 'assets' || has('fixed_assets')) && (k !== 'lettering' || has('lettering')) && (k !== 'cashflow' || has('cash_flow')) && (k !== 'adjustments' || has('year_end_adjustments'))} />
         {!['chart', 'vat', 'sheet', 'closing', 'formation', 'lettering', 'adjustments'].includes(tab) && <div className="row" style={{ marginLeft: 'auto', gap: 8 }}>
           <Field label="Du" type="date" value={period.from} onChange={(e) => setPeriod({ ...period, from: e.target.value })} />
           <Field label="Au" type="date" value={period.to} onChange={(e) => setPeriod({ ...period, to: e.target.value })} />
