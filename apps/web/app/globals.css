@@ -1210,6 +1210,12 @@ label.msg-person { cursor: pointer; }
 .ce-status > div { display: grid; gap: 3px; min-width: 0; }
 .ce-settle { display: grid; gap: 10px; }
 
+/* ---------- Tableau des flux de trésorerie ---------- */
+.cash-flow { width: 100%; }
+.cash-flow tr.cf-head td { padding-top: 14px; font-weight: 700; color: var(--accent); border-bottom: 1px solid var(--line); }
+.cash-flow tr.cf-total td { background: var(--surface-2); }
+@media print { .cash-flow tr.cf-total td { background: #eee; } .cash-flow tr.cf-head td { color: #000; } }
+
 /* ---------- Lettrage des comptes de tiers ---------- */
 .lettering { display: grid; gap: 12px; }
 .lettering-grid { display: grid; grid-template-columns: minmax(220px, 290px) minmax(0, 1fr); gap: 14px; align-items: start; }

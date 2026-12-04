@@ -13,7 +13,7 @@ import { Alert, Field, Pill, useAction } from '@/components/ui';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const yearStart = () => `${today().slice(0, 4)}-01-01`;
-const TABS = [['entries', 'Écritures'], ['ledger', 'Grand livre'], ['lettering', 'Lettrage'], ['balance', 'Balances'], ['sheet', 'Bilan'], ['sig', 'Soldes de gestion'], ['result', 'Compte de résultat'],
+const TABS = [['entries', 'Écritures'], ['ledger', 'Grand livre'], ['lettering', 'Lettrage'], ['balance', 'Balances'], ['sheet', 'Bilan'], ['sig', 'Soldes de gestion'], ['result', 'Compte de résultat'], ['cashflow', 'Flux de trésorerie'],
   ['vat', 'TVA'], ['assets', 'Immobilisations'], ['closing', 'Clôture d\u2019exercice'], ['chart', 'Plan comptable'], ['formation', 'Constitution']] as const;
 type Tab = (typeof TABS)[number][0];
 const num = (n: number) => (n ? money(n) : '');
@@ -100,7 +100,7 @@ export default function AccountingPage() {
       <p className="small muted no-print" style={{ margin: 0 }}>Les factures, avoirs, règlements et mouvements de trésorerie sont comptabilisés automatiquement selon le plan SYSCOHADA révisé. Saisissez ici les opérations diverses (reclassements, amortissements, salaires…).</p>
 
       <div className="row no-print" role="tablist" style={{ gap: 6 }}>
-        {TABS.filter(([k]) => (k !== 'assets' || has('fixed_assets')) && (k !== 'lettering' || has('lettering'))).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`btn sm${tab === k ? ' primary' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
+        {TABS.filter(([k]) => (k !== 'assets' || has('fixed_assets')) && (k !== 'lettering' || has('lettering')) && (k !== 'cashflow' || has('cash_flow'))).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`btn sm${tab === k ? ' primary' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
         {!['chart', 'vat', 'sheet', 'closing', 'formation', 'lettering'].includes(tab) && <div className="row" style={{ marginLeft: 'auto', gap: 8 }}>
           <Field label="Du" type="date" value={period.from} onChange={(e) => setPeriod({ ...period, from: e.target.value })} />
           <Field label="Au" type="date" value={period.to} onChange={(e) => setPeriod({ ...period, to: e.target.value })} />
@@ -114,6 +114,7 @@ export default function AccountingPage() {
       {tab === 'vat' && <Vat version={version} />}
       {tab === 'result' && <IncomeStatement period={period} version={version} />}
       {tab === 'sheet' && <BalanceSheet version={version} />}
+      {tab === 'cashflow' && has('cash_flow') && <CashFlow period={period} version={version} />}
       {tab === 'sig' && <ManagementBalances period={period} version={version} />}
       {tab === 'assets' && has('fixed_assets') && <FixedAssets changed={changed} />}
       {tab === 'closing' && <Closing version={version} changed={changed} />}
@@ -754,6 +755,57 @@ function ManagementBalances({ period, version }: { period: any; version: number 
       </tbody></table>
       <p className="small muted" style={{ marginBottom: 0 }}>Marge commerciale = ventes de marchandises − achats de marchandises ± variation de stock. Valeur ajoutée = chiffre d'affaires et autres produits − consommations (60 à 65). EBE = valeur ajoutée − charges de personnel.</p>
     </div>
+    </Report>
+  );
+}
+
+/** Tableau des flux de trésorerie (SYSCOHADA révisé, méthode indirecte) : exercice N et même période N−1. */
+function CashFlow({ period, version }: { period: any; version: number }) {
+  const { data, error } = useLatest<any>(`/company/accounting/cash-flow?from=${period.from}&to=${period.to}`, [version]);
+  if (error) return <Alert>{error}</Alert>;
+  if (!data) return null;
+  const { current: n, previous: p } = data;
+  const line = (key: string) => data.lines.find((l: any) => l.key === key);
+  const cell = (x: number, strong?: boolean) => <td className="n" style={{ whiteSpace: 'nowrap', fontWeight: strong ? 700 : 400, color: x < 0 ? 'var(--crit)' : undefined }}>{x ? money(x) : '—'}</td>;
+  const row = (ref: string, label: React.ReactNode, a: number, b: number, strong?: boolean) => (
+    <tr key={ref} className={strong ? 'cf-total' : undefined}><td className="small muted" style={{ width: 36 }}>{ref}</td><td>{strong ? <b>{label}</b> : label}</td>{cell(a, strong)}{cell(b, strong)}</tr>);
+  const flows = (keys: string[]) => keys.map((k) => row(k, <>{line(k).label}{k === 'FA' && <div className="small muted">dont résultat net {money(n.result)}{p.result ? ` (N−1 : ${money(p.result)})` : ''}</div>}</>, n.values[k], p.values[k]));
+  const head = (label: string) => <tr className="cf-head"><td /><td colSpan={3}>{label}</td></tr>;
+  const year = (d: string) => `${date(d)}`;
+  return (
+    <Report title="Tableau des flux de trésorerie" period={between(n)}>
+      <div className="card">
+        <header className="no-print"><h2>Tableau des flux de trésorerie</h2><span className="small muted">du {date(n.from)} au {date(n.to)} · méthode indirecte SYSCOHADA révisé</span></header>
+        <div className="table-wrap"><table className="cash-flow">
+          <thead><tr><th>Réf.</th><th>Libellé</th><th className="n">Exercice N<div className="small muted">{year(n.from)} – {year(n.to)}</div></th><th className="n">Exercice N−1<div className="small muted">{year(p.from)} – {year(p.to)}</div></th></tr></thead>
+          <tbody>
+            {row('ZA', `Trésorerie nette au ${date(n.from)} (trésorerie actif N − trésorerie passif N)`, n.ZA, p.ZA, true)}
+            {head("Flux de trésorerie provenant des activités opérationnelles")}
+            {flows(['FA', 'FB', 'FC', 'FD', 'FE'])}
+            {row('', <span className="small muted">Variation du BFR lié aux activités opérationnelles (FB + FC + FD + FE)</span>, n.workingCapital, p.workingCapital)}
+            {row('ZB', 'Flux de trésorerie provenant des activités opérationnelles (somme FA à FE)', n.ZB, p.ZB, true)}
+            {head("Flux de trésorerie provenant des activités d’investissement")}
+            {flows(['FF', 'FG', 'FH', 'FI', 'FJ'])}
+            {row('ZC', 'Flux de trésorerie provenant des activités d’investissement (somme FF à FJ)', n.ZC, p.ZC, true)}
+            {head('Flux de trésorerie provenant du financement par les capitaux propres')}
+            {flows(['FK', 'FL', 'FM', 'FN'])}
+            {row('ZD', 'Flux de trésorerie provenant des capitaux propres (somme FK à FN)', n.ZD, p.ZD, true)}
+            {head('Trésorerie provenant du financement par les capitaux étrangers')}
+            {flows(['FO', 'FP', 'FQ'])}
+            {row('ZE', 'Flux de trésorerie provenant des capitaux étrangers (somme FO à FQ)', n.ZE, p.ZE, true)}
+            {row('ZF', 'Flux de trésorerie provenant des activités de financement (D + E)', n.ZF, p.ZF, true)}
+            {row('ZG', 'Variation de la trésorerie nette de la période (B + C + F)', n.ZG, p.ZG, true)}
+            {row('ZH', `Trésorerie nette au ${date(n.to)} (G + A)`, n.ZH, p.ZH, true)}
+          </tbody>
+        </table></div>
+        <p className="small" style={{ marginBottom: 0 }}>
+          Contrôle : trésorerie au bilan au {date(n.to)} {money(n.closingTreasury)} {n.balanced ? <Pill tone="ok">concordant</Pill> : <Pill tone="crit">écart {money(n.closingTreasury - n.ZH)}</Pill>}
+        </p>
+        <p className="small muted" style={{ marginBottom: 0 }}>
+          Calculé à partir des écritures validées de la période, hors à-nouveaux et écriture de clôture. Trésorerie = comptes de classe 5 (banques, caisses, monnaie électronique, découverts).
+          CAFG = résultat net + dotations − reprises, hors résultats de cession. Les apports en nature et les acquisitions financées par crédit-bail ne sont pas retraités : à revoir avec votre expert-comptable pour la DSF.
+        </p>
+      </div>
     </Report>
   );
 }

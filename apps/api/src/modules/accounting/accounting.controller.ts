@@ -11,6 +11,8 @@ import { isoDate } from '../sales/sales.controller';
 import { AccountingService, OPENING_COUNTERPARTS } from './accounting.service';
 import { BalancesService } from './balances.service';
 import { FinancialService } from './financial.service';
+import { CashFlowService } from './cash-flow.service';
+import { RequireFeature } from '../../common/features';
 import { FormationService, LEGAL_FORMS, STEPS } from './formation.service';
 
 // Numéros sur 6 chiffres ; un numéro plus court est complété par des zéros (411 → 411000).
@@ -34,7 +36,7 @@ const Period = z.object({ from: isoDate.optional(), to: isoDate.optional() });
 @ApiTags('Comptabilité')
 @Controller('company/accounting')
 export class AccountingController {
-  constructor(private readonly accounting: AccountingService, private readonly financial: FinancialService, private readonly balances: BalancesService, private readonly formation: FormationService) {}
+  constructor(private readonly accounting: AccountingService, private readonly financial: FinancialService, private readonly balances: BalancesService, private readonly formation: FormationService, private readonly cashFlow: CashFlowService) {}
 
   /** Fiche de constitution de la société et aperçu des écritures de chaque étape. */
   @Permission('accounting.read') @AllowWhenReadOnly()
@@ -76,6 +78,15 @@ export class AccountingController {
   @Permission('accounting.read') @AllowWhenReadOnly()
   @Get('management-balances')
   managementBalances(@Tenant() t: TenantInfo, @Query() query: unknown) { return this.financial.managementBalances(t, parse(z.object({ from: isoDate, to: isoDate }), query)); }
+
+  /** Tableau des flux de trésorerie (SYSCOHADA révisé, méthode indirecte) de la période, avec la même période un an plus tôt. */
+  @Permission('accounting.read') @AllowWhenReadOnly() @RequireFeature('cash_flow')
+  @Get('cash-flow')
+  cashFlowStatement(@Tenant() t: TenantInfo, @Query() query: unknown) {
+    const q = parse(z.object({ from: isoDate, to: isoDate }), query);
+    if (q.from > q.to) throw badRequest('La date de début doit précéder la date de fin.', undefined, 'invalid_period');
+    return this.cashFlow.statement(t, q);
+  }
 
   @Permission('accounting.read') @AllowWhenReadOnly()
   @Get('fiscal-years')

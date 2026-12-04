@@ -81,6 +81,10 @@ export const FEATURES: FeatureDef[] = [
     description: "Rapproche les factures de leurs règlements et avoirs sur les comptes clients, fournisseurs et autres comptes de tiers : lettrage manuel, lettrage automatique (montants égaux, solde nul), délettrage, et suivi des lignes restant ouvertes par tiers.",
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT lettering_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
+  {
+    key: 'cash_flow', version: '1.6', label: 'Tableau des flux de trésorerie',
+    description: "Tableau des flux de trésorerie du SYSCOHADA révisé (méthode indirecte, rubriques FA à FQ) calculé depuis la comptabilité : CAFG, variation du BFR, investissements, financement, trésorerie d'ouverture et de clôture, comparaison avec l'exercice précédent, impression.",
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);
