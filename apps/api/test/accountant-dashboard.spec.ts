@@ -55,6 +55,15 @@ describe('Tableau de bord du comptable', () => {
     expect(c).toMatchObject({ total: 600_000, overdue: 500_000, invoices: 3 });
     expect(c.top).toEqual([expect.objectContaining({ name: 'Client Retard', overdue: 500_000, total: 600_000, oldest: 100 })]);
     expect(d.aging.suppliers).toMatchObject({ total: 0, top: [] });
+    const j = d.journals.customers;
+    expect(j).toMatchObject({ unpaid: { count: 3, amount: 600_000 }, late: { count: 2, amount: 500_000 } });
+    expect(j.weeks.map((w: any) => w.key)).toEqual(['overdue', 'last', 'this', 'next', 'after', 'later']);
+    expect(j.weeks[0]).toMatchObject({ amount: 500_000, count: 2, from: null });
+    expect(j.weeks.reduce((s: number, w: any) => s + w.amount, 0)).toBe(600_000);
+    expect(d.journals.suppliers.unpaid).toEqual({ count: 0, amount: 0 });
+    expect(d.accounts.length).toBeGreaterThan(0);
+    expect(d.accounts[0].series).toHaveLength(12);
+    expect(d.accounts[0].series[11]).toEqual({ date: day(0), balance: d.accounts[0].balance });
     expect(d.months).toHaveLength(6);
     expect(d.months[5].month).toBe(day(0).slice(0, 7));
   });

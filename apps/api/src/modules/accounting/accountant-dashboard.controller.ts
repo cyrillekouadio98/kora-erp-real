@@ -2,6 +2,7 @@ import { Controller, Get } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { sql } from 'kysely';
 import { AllowWhenReadOnly, Permission, Tenant } from '../../common/decorators';
+import { inScope } from '../../common/sites';
 import { RequireFeature } from '../../common/features';
 import type { TenantInfo } from '../../common/request-context';
 import { DatabaseService, TenantTrx } from '../../db/database.service';
@@ -15,6 +16,9 @@ const BUCKETS = [
   { key: 'd90', label: '61 à 90 jours' }, { key: 'older', label: 'Plus de 90 jours' },
 ] as const;
 type Bucket = (typeof BUCKETS)[number]['key'];
+const addDays = (d: string, n: number) => iso(new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400_000));
+/** Lundi de la semaine d'une date. */
+const monday = (d: string) => addDays(d, -((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7));
 const bucketOf = (late: number): Bucket => (late <= 0 ? 'current' : late <= 30 ? 'd30' : late <= 60 ? 'd60' : late <= 90 ? 'd90' : 'older');
 
 export interface Todo { key: string; severity: 'critical' | 'warning' | 'info' | 'ok'; label: string; detail?: string; count?: number; amount?: number; tab?: string; href?: string }
@@ -42,6 +46,8 @@ export class AccountantDashboardController {
         todos: await this.todos(trx, t, today, year),
         aging: { customers: await this.aging(trx, 'sales', today), suppliers: await this.aging(trx, 'purchases', today) },
         months: await this.months(trx, today),
+        journals: { customers: await this.dueWeeks(trx, 'sales', today), suppliers: await this.dueWeeks(trx, 'purchases', today) },
+        accounts: await this.accounts(trx, t, today),
       };
     });
   }
@@ -172,6 +178,52 @@ export class AccountantDashboardController {
       buckets: BUCKETS.map((b) => ({ ...b, amount: totals[b.key] })), total, overdue: round(total - totals.current), invoices: count,
       top: [...byContact.values()].filter((c) => c.overdue > 0).sort((a, b) => b.overdue - a.overdue || b.oldest - a.oldest).slice(0, 5),
     };
+  }
+
+  /**
+   * Factures restant dues par semaine d'échéance : échues avant la semaine dernière, semaine dernière, cette semaine,
+   * les deux suivantes, puis plus tard ; nombre et montant des factures non payées et en retard.
+   */
+  private async dueWeeks(trx: TenantTrx, kind: 'sales' | 'purchases', today: string) {
+    const rows = kind === 'sales'
+      ? await trx.selectFrom('sales_document').select(['issue_date', 'due_date', sql<string>`total_ttc - paid_amount - credited_amount`.as('due')])
+        .where('type', '=', 'invoice').where('status', 'in', ['issued', 'partially_paid']).execute()
+      : await trx.selectFrom('purchase_document').select(['issue_date', 'due_date', sql<string>`total_ttc - paid_amount`.as('due')])
+        .where('type', '=', 'invoice').where('status', 'in', ['to_pay', 'partially_paid']).execute();
+    const w0 = monday(today);
+    const weeks = [
+      { key: 'overdue', from: null as string | null, to: addDays(w0, -8) },
+      { key: 'last', from: addDays(w0, -7), to: addDays(w0, -1) },
+      { key: 'this', from: w0, to: addDays(w0, 6) },
+      { key: 'next', from: addDays(w0, 7), to: addDays(w0, 13) },
+      { key: 'after', from: addDays(w0, 14), to: addDays(w0, 20) },
+      { key: 'later', from: addDays(w0, 21), to: null as string | null },
+    ].map((w) => ({ ...w, amount: 0, count: 0 }));
+    const unpaid = { count: 0, amount: 0 }, late = { count: 0, amount: 0 };
+    for (const r of rows) {
+      const due = round(Number(r.due));
+      if (due <= 0) continue;
+      const d = r.due_date ?? r.issue_date;
+      const w = weeks.find((x) => (!x.from || d >= x.from) && (!x.to || d <= x.to))!;
+      w.amount = round(w.amount + due); w.count++;
+      unpaid.count++; unpaid.amount = round(unpaid.amount + due);
+      if (d < today) { late.count++; late.amount = round(late.amount + due); }
+    }
+    return { unpaid, late, weeks };
+  }
+
+  /** Comptes de trésorerie actifs : solde du jour et solde en fin de chacune des douze dernières semaines. */
+  private async accounts(trx: TenantTrx, t: TenantInfo, today: string) {
+    const accounts = await inScope(trx.selectFrom('treasury_account').select(['id', 'kind', 'name', 'bank_name', 'opening_balance']).where('archived_at', 'is', null), t, 'site_id').orderBy('created_at').execute();
+    if (!accounts.length) return [];
+    const moves = await trx.selectFrom('treasury_movement').select(['account_id', 'direction', 'amount', 'date']).where('status', '=', 'posted')
+      .where('account_id', 'in', accounts.map((a) => a.id)).execute();
+    const points = [...Array.from({ length: 11 }, (_, i) => addDays(monday(today), -7 * (10 - i) - 1)), today];
+    return accounts.map((a) => {
+      const mine = moves.filter((m) => m.account_id === a.id);
+      const at = (d: string) => round(Number(a.opening_balance) + mine.filter((m) => m.date <= d).reduce((s, m) => s + (m.direction === 'in' ? 1 : -1) * Number(m.amount), 0));
+      return { id: a.id, kind: a.kind, name: a.name, bankName: a.bank_name, balance: at(today), series: points.map((d) => ({ date: d, balance: at(d) })) };
+    });
   }
 
   /** Chiffre d'affaires (70), charges et résultat des six derniers mois, écritures validées hors clôture. */

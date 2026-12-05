@@ -11,28 +11,35 @@ const ICON: Record<string, string> = { critical: '!', warning: '!', info: 'i', o
 /** Les dates AAAA-MM-JJ du détail s'affichent en clair. */
 const humanize = (s: string) => s.replace(/\d{4}-\d{2}-\d{2}/g, (d) => date(d)).replace(/\b(\d{4})-(\d{2})\b/g, (_, y, m) => `${MONTHS[Number(m) - 1]} ${y}`);
 
-const agingHint = (a: any) => (!a.total ? undefined : a.overdue ? `dont ${money(a.overdue)} de factures échues` : 'aucune facture échue');
+/** Libellé d'une semaine d'échéance : « 23 – 29 nov. », « 29 déc. – 4 janv. ». */
+const weekLabel = (w: any) => {
+  if (w.key === 'overdue') return 'Échu';
+  if (w.key === 'later') return 'Pas dû';
+  if (w.key === 'this') return 'Cette semaine';
+  const a = new Date(`${w.from}T00:00:00Z`), b = new Date(`${w.to}T00:00:00Z`);
+  const m = (d: Date) => MONTHS[d.getUTCMonth()];
+  return a.getUTCMonth() === b.getUTCMonth() ? `${a.getUTCDate()} – ${b.getUTCDate()} ${m(b)}` : `${a.getUTCDate()} ${m(a)} – ${b.getUTCDate()} ${m(b)}`;
+};
+const ACCOUNT_HREF: Record<string, string> = { bank: '/app/tresorerie/banque', cash: '/app/tresorerie/caisse', mobile_money: '/app/tresorerie/mobile-money' };
 
-/** Accueil de la comptabilité : chiffres clés, travaux en attente, balance âgée, activité récente. */
+/** Accueil de la comptabilité : une carte par journal (factures clients, fournisseurs, comptes de trésorerie), puis travaux en attente et activité. */
 export function AccountantDashboard({ onOpen }: { onOpen: (tab: string) => void }) {
   const [d, setD] = useState<any>(null);
   const [error, setError] = useState('');
   useEffect(() => { api<any>('/company/accounting/dashboard').then(setD, (e) => setError(e.message)); }, []);
   if (error) return <Alert>{error}</Alert>;
   if (!d) return <div className="muted small">Chargement…</div>;
-  const k = d.kpis;
   const todo = d.todos.filter((x: any) => x.severity !== 'ok'), done = d.todos.filter((x: any) => x.severity === 'ok');
   const maxRevenue = Math.max(1, ...d.months.map((m: any) => Math.abs(m.revenue)), ...d.months.map((m: any) => Math.abs(m.result)));
 
   return (
     <div className="acc-dash">
-      <div className="kpis">
-        <Kpi label="Trésorerie" value={k.cash} hint="Banques et caisses" neg={k.cash < 0} />
-        <Kpi label="Créances clients" value={k.receivables} hint={agingHint(d.aging.customers)} />
-        <Kpi label="Dettes fournisseurs" value={k.payables} hint={agingHint(d.aging.suppliers)} />
-        <Kpi label={`Chiffre d'affaires ${k.year}`} value={k.revenue} />
-        <Kpi label={`Résultat ${k.year}`} value={k.result} tone={k.result < 0 ? 'neg' : 'pos'} hint="Provisoire, écritures validées" />
-        {k.vatDue !== 0 && <Kpi label="TVA due" value={k.vatDue} hint="Solde du compte 4441" />}
+      <div className="journal-grid">
+        <InvoiceJournal title="Factures clients" tone="sales" j={d.journals.customers} unpaid="non payée" listHref="/app/ventes/factures" lateHref="/app/ventes/relances"
+          action={<Link className="btn primary" href="/app/ventes/nouveau?type=invoice">Nouvelle facture</Link>} />
+        <InvoiceJournal title="Factures fournisseurs" tone="purchases" j={d.journals.suppliers} unpaid="à payer" listHref="/app/achats/factures" lateHref="/app/achats/echeancier"
+          action={<Link className="btn primary" href="/app/achats/nouveau?type=invoice">Nouvelle facture</Link>} />
+        {d.accounts.map((a: any) => <AccountJournal key={a.id} a={a} />)}
       </div>
 
       <div className="acc-dash-grid">
@@ -68,43 +75,58 @@ export function AccountantDashboard({ onOpen }: { onOpen: (tab: string) => void 
               </div>))}
           </div>
           <div className="small muted acc-legend"><span><i className="rev" /> Chiffre d'affaires</span><span><i className="res" /> Résultat</span><span><i className="res neg" /> Perte</span></div>
+          <p className="small muted" style={{ margin: '8px 0 0' }}>Résultat {d.kpis.year} provisoire : <b className={d.kpis.result < 0 ? 'neg' : ''}>{money(d.kpis.result)}</b>{d.kpis.vatDue ? <> · TVA due : <b>{money(d.kpis.vatDue)}</b></> : null}</p>
         </section>
-      </div>
-
-      <div className="acc-dash-grid">
-        <Aging title="Balance âgée clients" a={d.aging.customers} who="client" href="/app/ventes/relances" />
-        <Aging title="Balance âgée fournisseurs" a={d.aging.suppliers} who="fournisseur" href="/app/achats/echeancier" />
       </div>
     </div>
   );
 }
 
-function Kpi({ label, value, hint, tone, neg }: { label: string; value: number; hint?: string; tone?: 'neg' | 'pos'; neg?: boolean }) {
-  return <div className={`card kpi acc-kpi ${tone ?? ''}`}><div className="l">{label}</div><div className={`v${neg ? ' neg' : ''}`}>{money(value)}</div>{hint && <div className="small muted">{hint}</div>}</div>;
+/** Journal de factures : factures non payées et en retard, montants restant dus par semaine d'échéance. */
+function InvoiceJournal({ title, tone, j, unpaid, listHref, lateHref, action }: { title: string; tone: string; j: any; unpaid: string; listHref: string; lateHref: string; action: React.ReactNode }) {
+  const max = Math.max(1, ...j.weeks.map((w: any) => w.amount));
+  return (
+    <section className={`card journal ${tone}`}>
+      <Link href={listHref} className="journal-title">{title}</Link>
+      <div className="journal-head">
+        {action}
+        <table className="journal-stats"><tbody>
+          <tr><td><Link href={listHref}>{j.unpaid.count} {unpaid}{j.unpaid.count > 1 ? 's' : ''}</Link></td><td className="n">{money(j.unpaid.amount)}</td></tr>
+          <tr><td><Link href={lateHref}>{j.late.count} en retard</Link></td><td className={`n${j.late.amount ? ' neg' : ''}`}>{money(j.late.amount)}</td></tr>
+        </tbody></table>
+      </div>
+      <div className="journal-bars" role="img" aria-label={j.weeks.map((w: any) => `${weekLabel(w)} : ${money(w.amount)}`).join(', ')}>
+        {j.weeks.map((w: any) => (
+          <div key={w.key} className={`jb ${['overdue', 'last'].includes(w.key) ? 'past' : ''}`} title={`${weekLabel(w)} : ${money(w.amount)} (${w.count} facture${w.count > 1 ? 's' : ''})`}>
+            <div className="jb-bar"><span style={{ height: `${(w.amount / max) * 100}%` }} /></div>
+            <div className="small">{weekLabel(w)}</div>
+          </div>))}
+      </div>
+    </section>
+  );
 }
 
-function Aging({ title, a, who, href }: { title: string; a: any; who: string; href: string }) {
+/** Compte de trésorerie : solde du jour et évolution sur douze semaines. */
+function AccountJournal({ a }: { a: any }) {
+  const W = 300, H = 90, pad = 6;
+  const vals = a.series.map((p: any) => p.balance);
+  const lo = Math.min(0, ...vals), hi = Math.max(1, ...vals);
+  const x = (i: number) => pad + (i * (W - 2 * pad)) / (vals.length - 1);
+  const y = (v: number) => pad + (H - 2 * pad) * (1 - (v - lo) / (hi - lo || 1));
+  const line = vals.map((v: number, i: number) => `${x(i)},${y(v)}`).join(' ');
   return (
-    <section className="card">
-      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <h2>{title}</h2>
-        <span className="small muted">{a.invoices} facture(s) · {money(a.total)}</span>
+    <section className={`card journal account ${a.kind}`}>
+      <Link href={ACCOUNT_HREF[a.kind] ?? '/app/tresorerie'} className="journal-title">{a.name}</Link>
+      <div className="journal-head">
+        <Link className="btn primary" href={ACCOUNT_HREF[a.kind] ?? '/app/tresorerie'}>Opérations</Link>
+        <table className="journal-stats"><tbody><tr><td>Solde</td><td className={`n${a.balance < 0 ? ' neg' : ''}`}>{money(a.balance)}</td></tr>
+          {a.bankName && <tr><td colSpan={2} className="small muted">{a.bankName}</td></tr>}</tbody></table>
       </div>
-      {!a.total ? <p className="muted small" style={{ margin: 0 }}>Aucune facture {who} restant due.</p> : <>
-        <div className="aging-bar" role="img" aria-label={a.buckets.map((b: any) => `${b.label} ${money(b.amount)}`).join(', ')}>
-          {a.buckets.filter((b: any) => b.amount > 0).map((b: any) => <span key={b.key} className={`seg-${b.key}`} style={{ width: `${(b.amount / a.total) * 100}%` }} title={`${b.label} : ${money(b.amount)}`} />)}
-        </div>
-        <table className="aging-table"><tbody>
-          {a.buckets.map((b: any) => <tr key={b.key}><td><i className={`sw seg-${b.key}`} /> {b.label}</td><td className="n">{b.amount ? money(b.amount) : '—'}</td><td className="n small muted">{b.amount ? `${Math.round((b.amount / a.total) * 100)} %` : ''}</td></tr>)}
-        </tbody></table>
-        {a.top.length > 0 && <>
-          <h3 className="small" style={{ margin: '12px 0 4px' }}>Les plus en retard</h3>
-          <table className="aging-table"><tbody>
-            {a.top.map((c: any) => <tr key={c.contactId}><td>{c.name}</td><td className="small muted">jusqu'à {c.oldest} j</td><td className="n"><b>{money(c.overdue)}</b></td></tr>)}
-          </tbody></table>
-        </>}
-        <Link className="small" href={href}>Voir le détail →</Link>
-      </>}
+      <svg className="journal-line" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Solde sur douze semaines, de ${money(vals[0])} à ${money(a.balance)}`}>
+        <polygon points={`${x(0)},${y(lo)} ${line} ${x(vals.length - 1)},${y(lo)}`} />
+        <polyline points={line} vectorEffect="non-scaling-stroke" />
+      </svg>
+      <div className="journal-axis small muted"><span>{date(a.series[0].date)}</span><span>Aujourd'hui</span></div>
     </section>
   );
 }
