@@ -11,19 +11,13 @@ import { parse } from '../../common/validation';
 import { DatabaseService, TenantTrx } from '../../db/database.service';
 import { AuditService } from '../audit/audit.service';
 import { isoDate } from '../sales/sales.controller';
+import { GROUPS, isIncome, managementLines, sectionLines } from './analytic-lines';
 
 const round = (n: number) => Math.round(n * 100) / 100;
 const uuid = z.string().uuid({ message: 'Identifiant invalide' });
 const Period = z.object({ from: isoDate, to: isoDate }).refine((p) => p.from <= p.to, { message: 'La date de début doit précéder la date de fin.' });
 const SectionCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{0,19}$/, { message: 'Code de section : lettres, chiffres, tiret, 20 caractères au plus' });
 
-/** Libellé de la classe de charge ou de produit (deux premiers chiffres du compte). */
-const GROUPS: Record<string, string> = {
-  60: 'Achats', 61: 'Transports', 62: 'Services extérieurs A', 63: 'Services extérieurs B', 64: 'Impôts et taxes', 65: 'Autres charges', 66: 'Charges de personnel',
-  67: 'Frais financiers', 68: 'Dotations aux amortissements', 69: 'Dotations aux provisions', 70: 'Ventes', 71: "Subventions d'exploitation", 72: 'Production immobilisée',
-  73: 'Variation des stocks de biens produits', 75: 'Autres produits', 77: 'Revenus financiers', 78: 'Transferts de charges', 79: 'Reprises de provisions',
-  81: 'Valeurs comptables des cessions', 82: 'Produits des cessions', 83: 'Charges HAO', 84: 'Produits HAO', 85: 'Dotations HAO', 86: 'Reprises HAO', 87: 'Participation des travailleurs', 88: 'Subventions d’équilibre', 89: 'Impôts sur le résultat',
-};
 
 /**
  * Comptabilité analytique : axes et sections, ventilation des lignes de charges et de produits validées, règles par compte,
@@ -113,24 +107,13 @@ export class AnalyticsController {
   }
 
   // ------------------------------------------------------------------ lignes à ventiler
-  /**
-   * Lignes de gestion validées de la période, hors écriture de clôture. withReversals : y compris les contre-passations,
-   * qui ne se ventilent pas elles-mêmes mais reprennent en sens inverse la ventilation de l'écriture d'origine.
-   */
-  private linesQuery(trx: TenantTrx, from: string, to: string, withReversals = false) {
-    return trx.selectFrom('journal_line as l').innerJoin('journal_entry as e', (j) => j.onRef('e.id', '=', 'l.entry_id').onRef('e.company_id', '=', 'l.company_id'))
-      .where('e.status', '=', 'posted').where('e.date', '>=', from).where('e.date', '<=', to)
-      .$if(!withReversals, (x) => x.where('e.reversal_of', 'is', null)).where('e.source_type', '!=', 'year_closing')
-      .where((eb) => eb.or([eb('l.account_code', 'like', '6%'), eb('l.account_code', 'like', '7%'), eb('l.account_code', 'like', '8%')]));
-  }
-
   @Permission('accounting.read') @AllowWhenReadOnly()
   @Get('lines')
   lines(@Tenant() t: TenantInfo, @Query() query: unknown) {
     const q = parse(z.object({ axisId: uuid, from: isoDate, to: isoDate, account: z.string().regex(/^[678]\d{0,5}$/).optional(), show: z.enum(['open', 'all']).default('open'), q: z.string().trim().max(100).optional() }), query);
     return this.db.tenant(t.ctx, async (trx) => {
       await this.axis(trx, q.axisId);
-      const rows = await this.linesQuery(trx, q.from, q.to)
+      const rows = await managementLines(trx, q.from, q.to)
         .$if(!!q.account, (x) => x.where('l.account_code', 'like', `${q.account}%`))
         .$if(!!q.q, (x) => x.where((eb) => eb.or([eb('l.label', 'ilike', `%${q.q}%`), eb('e.label', 'ilike', `%${q.q}%`), eb('e.number', 'ilike', `%${q.q}%`)])))
         .select(['l.id', 'e.id as entryId', 'e.date', 'e.number', 'e.journal_code as journal', 'l.account_code as account', 'l.label', 'l.debit', 'l.credit'])
@@ -142,7 +125,7 @@ export class AnalyticsController {
         const amount = round(Math.abs(Number(r.debit) - Number(r.credit)));
         const parts = allocs.filter((a) => a.line_id === r.id).map((a) => ({ sectionId: a.sectionId, code: a.code, amount: Number(a.amount), auto: a.auto }));
         const allocated = round(parts.reduce((s, p) => s + p.amount, 0));
-        return { id: r.id, entryId: r.entryId, date: r.date, number: r.number, journal: r.journal, account: r.account, label: r.label, kind: r.account.startsWith('6') || /^8[13579]/.test(r.account) ? 'charge' : 'income',
+        return { id: r.id, entryId: r.entryId, date: r.date, number: r.number, journal: r.journal, account: r.account, label: r.label, kind: isIncome(r.account) ? 'income' : 'charge',
           amount, allocated, open: round(amount - allocated), parts };
       });
       return q.show === 'open' ? out.filter((l) => l.open > 0) : out;
@@ -236,7 +219,7 @@ export class AnalyticsController {
       const rules = (await trx.selectFrom('analytic_rule as r').innerJoin('analytic_section as s', (j) => j.onRef('s.id', '=', 'r.section_id').onRef('s.company_id', '=', 'r.company_id'))
         .select(['r.account', 'r.section_id']).where('r.axis_id', '=', b.axisId).where('s.archived_at', 'is', null).execute()).sort((x, y) => y.account.length - x.account.length);
       if (!rules.length) throw badRequest("Aucune règle sur cet axe : ajoutez-en dans « Axes et sections ».", undefined, 'no_rules');
-      const rows = await this.linesQuery(trx, b.from, b.to)
+      const rows = await managementLines(trx, b.from, b.to)
         .where((eb) => eb.not(eb.exists(eb.selectFrom('analytic_allocation as a').select('a.id').whereRef('a.line_id', '=', 'l.id').where('a.axis_id', '=', b.axisId))))
         .select(['l.id', 'l.account_code as account', 'l.debit', 'l.credit']).execute();
       const values = rows.flatMap((r) => {
@@ -258,28 +241,7 @@ export class AnalyticsController {
     return this.db.tenant(t.ctx, async (trx) => {
       const axis = await this.axis(trx, q.axisId);
       const sections = await trx.selectFrom('analytic_section').select(['id', 'code', 'name', 'archived_at']).where('axis_id', '=', q.axisId).orderBy('code').execute();
-      // Montant signé de chaque ligne (produit positif, charge négative) et part ventilée par section.
-      const rows = await this.linesQuery(trx, q.from, q.to, true)
-        .select(['l.id', 'l.account_code as account', 'l.contact_id as contact', 'l.debit', 'l.credit', 'e.reversal_of as reversalOf']).execute();
-      const originals = [...new Set(rows.map((r) => r.reversalOf).filter((x): x is string => !!x))];
-      const origLines = originals.length ? await trx.selectFrom('journal_line').select(['id', 'entry_id', 'account_code', 'contact_id', 'debit', 'credit']).where('entry_id', 'in', originals).execute() : [];
-      const ids = [...rows.filter((r) => !r.reversalOf).map((r) => r.id), ...origLines.map((l) => l.id)];
-      const allocs = ids.length ? await trx.selectFrom('analytic_allocation').select(['line_id', 'section_id', 'amount']).where('axis_id', '=', q.axisId).where('line_id', 'in', ids).execute() : [];
-      const partsOf = (lineId: string) => allocs.filter((a) => a.line_id === lineId).map((a) => ({ section: a.section_id, amount: Number(a.amount) }));
-      const lines = new Map<string, { account: string; signed: number; parts: { section: string; amount: number }[] }>();
-      for (const r of rows) {
-        const signed = round(Number(r.credit) - Number(r.debit));
-        let parts = partsOf(r.id);
-        if (r.reversalOf) {
-          // Contre-passation : la ventilation des lignes d'origine du même compte et du même tiers, au prorata.
-          const same = origLines.filter((o) => o.entry_id === r.reversalOf && o.account_code === r.account && o.contact_id === r.contact);
-          const base = same.reduce((s, o) => s + Math.abs(Number(o.debit) - Number(o.credit)), 0);
-          const bySection = new Map<string, number>();
-          for (const o of same) for (const p of partsOf(o.id)) bySection.set(p.section, (bySection.get(p.section) ?? 0) + p.amount);
-          parts = base ? [...bySection].map(([section, amount]) => ({ section, amount: round((amount * Math.abs(signed)) / base) })) : [];
-        }
-        lines.set(r.id, { account: r.account, signed, parts });
-      }
+      const lines = await sectionLines(trx, q.axisId, q.from, q.to);
       // Cumul par section (et « non ventilé ») et par classe de deux chiffres.
       const NONE = '';
       const cells = new Map<string, Map<string, number>>(); // section → groupe → montant signé
@@ -287,7 +249,7 @@ export class AnalyticsController {
         const m = cells.get(section) ?? new Map<string, number>();
         m.set(group, round((m.get(group) ?? 0) + v)); cells.set(section, m);
       };
-      for (const l of lines.values()) {
+      for (const l of lines) {
         const group = l.account.slice(0, 2), sign = Math.sign(l.signed) || 1;
         let rest = Math.abs(l.signed);
         for (const p of l.parts) { add(p.section, group, sign * p.amount); rest = round(rest - p.amount); }
@@ -296,8 +258,8 @@ export class AnalyticsController {
       const groups = [...new Set([...cells.values()].flatMap((m) => [...m.keys()]))].sort();
       const column = (id: string) => {
         const m = cells.get(id) ?? new Map<string, number>();
-        const income = round([...m].filter(([g]) => g.startsWith('7') || /^8[2468]/.test(g)).reduce((s, [, v]) => s + v, 0));
-        const charges = round(-[...m].filter(([g]) => !(g.startsWith('7') || /^8[2468]/.test(g))).reduce((s, [, v]) => s + v, 0));
+        const income = round([...m].filter(([g]) => isIncome(g)).reduce((s, [, v]) => s + v, 0));
+        const charges = round(-[...m].filter(([g]) => !(isIncome(g))).reduce((s, [, v]) => s + v, 0));
         return { groups: Object.fromEntries(groups.map((g) => [g, m.get(g) ?? 0])), income, charges, result: round(income - charges) };
       };
       const columns = [...sections.filter((s) => !s.archived_at || cells.has(s.id)).map((s) => ({ id: s.id, code: s.code, name: s.name, ...column(s.id) })),
@@ -308,7 +270,7 @@ export class AnalyticsController {
       const open = columns.find((c) => c.id === null);
       return {
         axis: { id: axis.id, name: axis.name }, from: q.from, to: q.to,
-        groups: groups.map((g) => ({ code: g, label: GROUPS[g] ?? `Comptes ${g}`, kind: g.startsWith('7') || /^8[2468]/.test(g) ? 'income' : 'charge' })),
+        groups: groups.map((g) => ({ code: g, label: GROUPS[g] ?? `Comptes ${g}`, kind: isIncome(g) ? 'income' : 'charge' })),
         columns, total, coverage: total.income + total.charges ? Math.round(100 * (1 - ((open?.income ?? 0) + (open?.charges ?? 0)) / (total.income + total.charges))) : 100,
       };
     });

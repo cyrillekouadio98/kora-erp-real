@@ -1336,3 +1336,28 @@ table.analytic th:last-child, table.analytic td:last-child { background: var(--s
 .analytic-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; align-items: start; }
 .analytic-alloc tr.selected td { background: var(--surface-2); }
 .analytic-alloc .pill { margin: 0 4px 2px 0; }
+
+/* Budgets */
+.budgets, .analytic-alloc, .analytic-setup { min-width: 0; }
+.budget-table tr.head td, .budget-grid tr.head td { font-weight: 700; text-transform: uppercase; font-size: 12px; letter-spacing: .04em; color: var(--muted); background: var(--surface-2); }
+.budget-table tr.sub td, .budget-grid tr.sub td { font-weight: 600; background: var(--surface-2); }
+.budget-table tr.total td { font-weight: 700; border-top: 2px solid var(--line); }
+.budget-table tr.clickable { cursor: pointer; } .budget-table tr.clickable:hover td { background: var(--surface-2); }
+.budget-table td.n, .budget-table th.n { white-space: nowrap; }
+.budget-table td.neg { color: var(--crit); } .budget-table td.pos { color: var(--ok); }
+.budget-table tr.budget-out td { font-style: italic; }
+.budget-table tr.budget-months > td { background: var(--surface-2); padding: 6px 10px 10px; }
+.budget-monthly { width: 100%; font-size: 12px; } .budget-monthly td, .budget-monthly th { padding: 3px 6px; }
+.gauge { position: relative; height: 18px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; min-width: 110px; }
+.gauge span { position: absolute; inset: 0 auto 0 0; border-radius: 9px; }
+.gauge.ok span { background: var(--ok-bg); } .gauge.warn span { background: var(--warn-bg); } .gauge.crit span { background: var(--crit-bg); }
+.gauge b { position: relative; display: block; text-align: center; font-size: 11px; line-height: 16px; }
+.gauge.crit b { color: var(--crit); }
+.budget-alerts ul { margin: 6px 0 0; padding-left: 18px; }
+.budget-grid td { padding: 4px 3px; } .budget-grid td .input { padding: 5px 6px; font-size: 13px; }
+.budget-grid td .input.n { width: 92px; text-align: right; }
+.budget-grid td .input.n.total { width: 110px; font-weight: 700; }
+.budget-grid .budget-name { min-width: 140px; max-width: 200px; }
+.budget-source { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; display: grid; gap: 6px; }
+.budget-source label { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+@media print { .budget-table tr.budget-months { display: none; } }

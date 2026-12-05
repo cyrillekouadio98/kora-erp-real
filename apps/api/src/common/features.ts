@@ -112,6 +112,11 @@ export const FEATURES: FeatureDef[] = [
     description: "Axes analytiques (activité, projet, site…) et leurs sections, ventilation des charges et des produits validés (ligne entière ou répartie), règles de ventilation automatique par compte, résultat analytique par section avec le non-ventilé, impression et export.",
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT analytics_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
+  {
+    key: 'budgets', version: '1.6', label: 'Budgets',
+    description: "Budgets annuels de charges et de produits par compte ou racine de compte, montants mensuels, éventuellement par section analytique ; initialisation depuis le réalisé de l'année précédente ou un autre budget (avec un pourcentage d'évolution) ; suivi budget / réalisé à date avec écarts, taux de consommation, dépenses hors budget et alertes de dépassement.",
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT budgets_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);
