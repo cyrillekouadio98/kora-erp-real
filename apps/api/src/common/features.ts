@@ -122,6 +122,10 @@ export const FEATURES: FeatureDef[] = [
     description: "Préparation des déclarations du mois : TVA (chiffre d'affaires par taux, TVA brute, TVA déductible, crédit antérieur, TVA due ou crédit à reporter) avec l'écriture de liquidation, ITS et taxes sur salaires repris des paies validées ; calendrier de l'année, suivi des dépôts, impression et export.",
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT tax_returns_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
+  {
+    key: 'accountant_dashboard', version: '1.6', label: 'Tableau de bord du comptable',
+    description: "Page d'accueil de la comptabilité : trésorerie, créances, dettes, résultat de l'exercice et TVA due ; travaux en attente (brouillons, opérations non comptabilisées, comptes d'attente, rapprochement bancaire, lettrage, déclarations du mois, périodes et exercice à clôturer) ; balance âgée clients et fournisseurs ; activité des six derniers mois.",
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);

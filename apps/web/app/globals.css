@@ -1377,3 +1377,29 @@ table.analytic th:last-child, table.analytic td:last-child { background: var(--s
 .tax-form td.n, .tax-form th.n { white-space: nowrap; }
 .tax-actions { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 @media print { .tax-returns > .table-wrap { display: none; } }
+
+/* Tableau de bord du comptable */
+.acc-dash { display: grid; gap: 14px; min-width: 0; }
+.acc-dash h2 { font-size: 15px; margin: 0 0 10px; }
+.acc-kpi .v.neg, .acc-kpi.neg .v { color: var(--crit); }
+.acc-kpi.pos .v { color: var(--ok); }
+.acc-kpi .v { font-size: 20px; }
+.acc-dash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; align-items: start; }
+.acc-todos { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.acc-todos li { display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.acc-todos li:last-child { border-bottom: 0; }
+.acc-todos.done { margin-top: 8px; } .acc-todos.done li { padding: 3px 4px; border: 0; grid-template-columns: 24px 1fr; }
+.acc-todos .dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; }
+.acc-todos .dot.crit { background: var(--crit-bg); color: var(--crit); } .acc-todos .dot.warn { background: var(--warn-bg); color: var(--ink); }
+.acc-todos .dot.mute { background: var(--surface-2); color: var(--muted); } .acc-todos .dot.ok { background: var(--ok-bg); color: var(--ok); }
+.acc-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; align-items: end; }
+.acc-month { display: grid; gap: 2px; justify-items: center; }
+.acc-month .bars { height: 130px; width: 100%; display: flex; gap: 3px; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--line); }
+.acc-month .bar { width: 38%; max-width: 22px; border-radius: 4px 4px 0 0; min-height: 1px; }
+.bar.rev, .acc-legend i.rev { background: var(--accent); } .bar.res, .acc-legend i.res { background: var(--ok); } .bar.res.neg, .acc-legend i.res.neg { background: var(--crit); }
+.acc-month .tiny { font-size: 11px; color: var(--muted); }
+.acc-legend { display: flex; gap: 14px; margin-top: 8px; } .acc-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; }
+.aging-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--surface-2); margin-bottom: 8px; }
+.seg-current { background: var(--ok); } .seg-d30 { background: #e6c14d; } .seg-d60 { background: #e8954a; } .seg-d90 { background: #d9634a; } .seg-older { background: var(--crit); }
+.aging-table { width: 100%; } .aging-table td { padding: 4px 6px; } .aging-table td.n { white-space: nowrap; }
+.aging-table i.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
