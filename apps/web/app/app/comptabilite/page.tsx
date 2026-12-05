@@ -10,6 +10,7 @@ import { FixedAssets } from '@/components/fixed-assets';
 import { Lettering } from '@/components/lettering';
 import { YearEnd } from '@/components/year-end';
 import { Clip, EntryAttachments } from '@/components/entry-attachments';
+import { SageExportButton } from '@/components/sage-export';
 import { CounterpartSelect } from '@/components/opening-counterpart';
 import { Alert, Field, Pill, useAction } from '@/components/ui';
 
@@ -133,6 +134,7 @@ export default function AccountingPage() {
         <div className="row">
           {status?.lockedUntil && <Pill tone="mute">Clôturée jusqu'au {date(status.lockedUntil)}</Pill>}
           {can('accounting.export') && <a className="btn" href={`/api/company/accounting/entries/export?from=${period.from}&to=${period.to}`}>Exporter les écritures</a>}
+          {can('accounting.export') && has('sage_export') && <SageExportButton period={period} />}
           {can('accounting.close') && writable && <button className="btn" onClick={() => { setError(''); setModal({ type: 'lock', until: '' }); }}>Clôturer une période</button>}
           {can('accounting.create') && writable && <ImportButton config={ENTRIES_IMPORT} onDone={changed} />}
           {can('accounting.create') && writable && has('opening_balance_import') && <ImportButton config={OPENING_IMPORT} onDone={changed} label="Balance d'ouverture" />}

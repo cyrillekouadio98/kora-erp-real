@@ -1306,3 +1306,11 @@ label.msg-person { cursor: pointer; }
 .tab-pop button { text-align: left; padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
 .tab-pop button:hover { background: var(--surface-2); }
 .tab-pop button.on { color: var(--accent); font-weight: 600; background: var(--surface-2); }
+
+/* Export vers Sage */
+.sage-formats { display: grid; gap: 8px; }
+.sage-formats > label { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.sage-formats > label.on { border-color: var(--accent); background: var(--surface-2); }
+.sage-formats input { margin-top: 3px; }
+.sage-formats ol { margin: 6px 0 0; padding-left: 20px; columns: 2; }
+.btn.disabled { opacity: .55; pointer-events: none; }
