@@ -46,7 +46,10 @@ done
 echo "  API saine."
 
 docker image prune -f >/dev/null
-docker builder prune -f --filter until=168h >/dev/null   # cache de build de plus de 7 jours : le disque reste disponible
+# Cache de build : plafonné à 3 Go (les déploiements rapprochés le faisaient grossir jusqu'à 16 Go, disque à 82 %).
+# On garde les couches les plus récentes, qui accélèrent le déploiement suivant ; un échec ici ne bloque pas la mise en ligne.
+docker builder prune -f --max-used-space 3gb >/dev/null || echo "  (nettoyage du cache de build impossible, à faire à la main : docker builder prune)" >&2
+echo "  Disque : $(df -h / | awk 'NR==2 {print $5 " utilisés, " $4 " libres"}')"
 echo
 echo "Kora ERP est en ligne : https://$DOMAIN"
 echo "Journaux : docker compose -f $DIR/docker-compose.yml --env-file $DIR/.env logs -f"
