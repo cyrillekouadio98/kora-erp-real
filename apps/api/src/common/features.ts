@@ -159,6 +159,11 @@ export const FEATURES: FeatureDef[] = [
     description: "Contrats de maintenance, locations et abonnements : des lignes facturées chaque mois, trimestre, semestre ou année, à échoir. Au début de chaque période, Kora prépare la facture en brouillon, à vérifier puis émettre ; suspension, reprise et fin de contrat.",
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT contracts_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
+  {
+    key: 'quote_acceptance', version: '1.6', label: 'Acceptation des devis en ligne',
+    description: "Le client accepte (« Bon pour accord ») ou refuse le devis directement depuis le lien reçu par e-mail, en indiquant son nom ; le devis passe en accepté ou refusé, la décision est conservée et l'expéditeur du devis est prévenu par e-mail.",
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT quote_acceptance_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);

@@ -162,6 +162,7 @@ export interface SalesDocumentTable {
   pos_session_id: ColumnType<string | null, string | null | undefined, string | null>; cash_tendered: ColumnType<string | null, number | null | undefined, number | null>;
   salesperson_id?: string | null;
   contract_id?: string | null; period_start?: string | null; period_end?: string | null;
+  online_decision_at?: TsNullable; online_decision_name?: string | null; online_decision_comment?: string | null;
   validated_at: TsNullable; validated_by: string | null; created_by: string | null; created_at: Generated<Date>; updated_at: Generated<Date>;
 }
 export interface SalesDocumentLineTable {

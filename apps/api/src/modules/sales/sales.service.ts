@@ -19,6 +19,9 @@ import { MailService } from '../mail/mail.service';
 import { StockService } from '../stock/stock.service';
 import { TreasuryService } from '../treasury/treasury.service';
 
+/** Acceptation des devis en ligne depuis le lien de consultation. */
+export const QUOTE_ACCEPTANCE = 'quote_acceptance';
+
 export interface LineInput { productId?: string | null; description: string; quantity: number; unit?: string | null; unitPrice: number; discountPct?: number; discountAmount?: number; vatRate: number; unitId?: string | null }
 export interface DocInput {
   contactId: string; issueDate?: string; dueDate?: string | null; validUntil?: string | null; deliveryDate?: string | null; customerRef?: string | null;
@@ -214,6 +217,7 @@ export class SalesService {
       siteId: d.site_id, siteName: (await trx.selectFrom('site').select('name').where('id', '=', d.site_id).executeTakeFirst())?.name ?? null,
       currency: d.currency, notes: d.notes, restock: d.restock, validatedAt: d.validated_at, sourceQuoteId: d.source_quote_id, sourceOrderId: d.source_order_id,
       deliveryDate: d.delivery_date, customerRef: d.customer_ref, warehouseId: d.warehouse_id, salespersonId: d.salesperson_id ?? null,
+      onlineDecision: d.online_decision_at ? { at: d.online_decision_at, name: d.online_decision_name, comment: d.online_decision_comment } : null,
       contract: d.contract_id ? { id: d.contract_id, number: (await trx.selectFrom('sales_contract').select('number').where('id', '=', d.contract_id).executeTakeFirst())?.number ?? null, periodStart: d.period_start, periodEnd: d.period_end } : null,
       salespersonName: d.salesperson_id ? await trx.selectFrom('employee').select(['first_name', 'last_name']).where('id', '=', d.salesperson_id).executeTakeFirst().then((e) => e ? `${e.first_name} ${e.last_name}` : null) : null,
       customer: d.status === 'draft' ? contact : { ...contact, ...(d.customer as object) }, contact,
@@ -588,10 +592,11 @@ export class SalesService {
       if (!to) throw badRequest(`Aucune adresse e-mail pour ${contact.name} : indiquez-en une ou complétez sa fiche.`, undefined, 'no_email');
       const { company, user, replyTo } = await this.sender(trx, t);
       const url = await this.shareLink(trx, t, id);
+      const online = d.type === 'quote' && d.status === 'sent' && t.features.has(QUOTE_ACCEPTANCE);
       const amount = `${Number(d.total_ttc).toLocaleString('fr-FR')} FCFA TTC`;
       const fr = (iso: string | null) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC' }) : '');
       const intro = {
-        quote: `Veuillez trouver notre devis ${d.number} d'un montant de ${amount}, valable jusqu'au ${fr(d.valid_until)}.`,
+        quote: `Veuillez trouver notre devis ${d.number} d'un montant de ${amount}, valable jusqu'au ${fr(d.valid_until)}.${online ? ' Vous pouvez l\'accepter ou le refuser en ligne depuis le lien ci-dessous.' : ''}`,
         order: `Nous vous confirmons votre commande ${d.number}${d.customer_ref ? ` (votre référence ${d.customer_ref})` : ''} d'un montant de ${amount}${d.delivery_date ? `, livraison prévue le ${fr(d.delivery_date)}` : ''}.`,
         invoice: `Veuillez trouver notre facture ${d.number} d'un montant de ${amount}${d.due_date ? `, à régler au plus tard le ${fr(d.due_date)}` : ''}.`,
         credit_note: `Veuillez trouver notre avoir ${d.number} d'un montant de ${amount}.`,
@@ -600,7 +605,7 @@ export class SalesService {
         companyId: t.companyId, to, kind: 'sales_document', entityId: id, fromName: company.name, replyTo, createdBy: t.ctx.userId,
         subject: `${LABEL[d.type]} ${d.number} — ${company.name}`,
         paragraphs: [`Bonjour ${contact.name},`, intro, ...(input.message ? [input.message] : []), `Cordialement,\n${user.full_name}\n${company.name}`],
-        action: { label: `Consulter ${{ invoice: 'la facture', quote: 'le devis', order: 'le bon de commande', credit_note: "l'avoir" }[d.type]}`, url },
+        action: { label: online ? 'Consulter et accepter le devis' : `Consulter ${{ invoice: 'la facture', quote: 'le devis', order: 'le bon de commande', credit_note: "l'avoir" }[d.type]}`, url },
       });
       await this.audit.tenant(trx, t.ctx, { action: 'sales_document.sent', entityType: 'sales_document', entityId: id, data: { number: d.number, to } });
       return { to, url };
@@ -609,14 +614,31 @@ export class SalesService {
   }
 
   /** Page de consultation d'un document par son destinataire (lien reçu par e-mail). */
-  async publicView(token: string) {
+  /** Ouvre un lien de consultation (jeton reçu par e-mail) dans une transaction placée dans l'entreprise du document. */
+  private openShare<T>(token: string, fn: (tt: TenantTrx, share: { id: string; document_id: string; created_by: string | null; views: number }, companyId: string) => Promise<T>) {
     const [companyId, shareId, secret] = (token ?? '').split('.');
     if (!isUuid(companyId) || !isUuid(shareId) || !secret) throw notFound('Document');
     return this.db.identity(async (trx) => {
       const tt = await setTenantContext(trx, companyId, '00000000-0000-0000-0000-000000000000');
       const share = await tt.selectFrom('document_share').selectAll().where('id', '=', shareId).executeTakeFirst();
       if (!share || !safeEqual(share.token_hash, sha256(secret)) || new Date(share.expires_at) < new Date()) throw notFound('Document');
-      await tt.updateTable('document_share').set({ views: share.views + 1, last_viewed_at: new Date() }).where('id', '=', shareId).execute();
+      return fn(tt, share, companyId);
+    });
+  }
+
+  /** Décision en ligne possible : fonctionnalité activée, devis envoyé et encore valable. */
+  private async quoteDecision(tt: TenantTrx, d: SalesDocumentRow) {
+    if (d.type !== 'quote') return null;
+    const enabled = !!(await tt.selectFrom('company_feature').select('feature').where('feature', '=', QUOTE_ACCEPTANCE).executeTakeFirst());
+    const expired = !!d.valid_until && d.valid_until < today();
+    const decision = d.online_decision_at ? { status: d.status, at: d.online_decision_at, name: d.online_decision_name, comment: d.online_decision_comment } : null;
+    if (!enabled && !decision) return null;
+    return { canDecide: enabled && d.status === 'sent' && !expired, expired: d.status === 'sent' && expired, decision };
+  }
+
+  async publicView(token: string) {
+    return this.openShare(token, async (tt, share, companyId) => {
+      await tt.updateTable('document_share').set({ views: share.views + 1, last_viewed_at: new Date() }).where('id', '=', share.id).execute();
       const company = { ...await tt.selectFrom('company').select(['name', 'address', 'city', 'phone', 'email', 'rccm', 'tax_id as taxId', 'tax_regime as taxRegime'])
         .where('id', '=', companyId).executeTakeFirstOrThrow(), logo: await logoDataUrl(tt) };
       const v = await this.view(tt, share.document_id);
@@ -626,9 +648,52 @@ export class SalesService {
         lines: v.lines, vatBreakdown: v.vatBreakdown, totalHt: v.totalHt, totalVat: v.totalVat, totalTtc: v.totalTtc, paidAmount: v.paidAmount,
         creditedAmount: v.creditedAmount, remaining: v.remaining, lastPaidOn: v.lastPaidOn, fx: v.fx,
         payments: v.payments.map((p) => ({ paidOn: p.paidOn, amount: p.amount, fx: p.fx ? { amount: p.fx.amount } : null })),
+        quote: await this.quoteDecision(tt, await this.doc(tt, share.document_id)),
       };
     });
   }
+
+  /**
+   * Le client accepte (« Bon pour accord ») ou refuse un devis depuis son lien : nom, date et commentaire sont conservés,
+   * et l'expéditeur du devis est prévenu par e-mail.
+   */
+  async publicDecide(token: string, accepted: boolean, input: { name: string; comment: string | null }) {
+    await this.openShare(token, async (tt, share, companyId) => {
+      const d = await this.doc(tt, share.document_id, true);
+      const q = await this.quoteDecision(tt, d);
+      if (!q) throw notFound('Document');
+      if (q.decision) throw conflict(`Ce devis a déjà été ${d.status === 'accepted' ? 'accepté' : 'refusé'} en ligne.`, 'already_decided');
+      if (q.expired) throw conflict("Ce devis n'est plus valable : demandez-en une mise à jour à votre fournisseur.", 'quote_expired');
+      if (!q.canDecide) throw conflict("Ce devis ne peut plus être accepté ou refusé en ligne : contactez votre fournisseur.", 'invalid_state');
+      await tt.updateTable('sales_document').set({ status: accepted ? 'accepted' : 'refused', online_decision_at: new Date(), online_decision_name: input.name, online_decision_comment: input.comment })
+        .where('id', '=', d.id).execute();
+      await tt.insertInto('audit_log').values({ company_id: companyId, actor_type: 'system', actor_id: null, action: accepted ? 'quote.accepted_online' : 'quote.refused_online',
+        entity_type: 'sales_document', entity_id: d.id, data: JSON.stringify({ number: d.number, name: input.name, comment: input.comment }), ip: null }).execute();
+      // Prévenir celui qui a envoyé le devis, sinon celui qui l'a créé, sinon l'adresse de l'entreprise.
+      const company = await tt.selectFrom('company').select(['name', 'email']).where('id', '=', companyId).executeTakeFirstOrThrow();
+      const senderId = share.created_by ?? d.created_by;
+      const user = senderId ? await tt.selectFrom('user_account').select(['full_name', 'email']).where('id', '=', senderId).executeTakeFirst() : undefined;
+      const to = user?.email ?? company.email;
+      const contact = await tt.selectFrom('contact').select('name').where('id', '=', d.contact_id).executeTakeFirstOrThrow();
+      if (to) {
+        const amount = `${Number(d.total_ttc).toLocaleString('fr-FR')} FCFA TTC`;
+        await this.mail.enqueue(tt, {
+          companyId, to, kind: 'quote_decision', entityId: d.id, fromName: 'Kora ERP', createdBy: null,
+          subject: `Devis ${d.number} ${accepted ? 'accepté' : 'refusé'} par ${contact.name}`,
+          paragraphs: [
+            `Bonjour${user ? ` ${user.full_name}` : ''},`,
+            accepted ? `${input.name} a accepté en ligne le devis ${d.number} de ${contact.name} (${amount}), avec la mention « Bon pour accord ».`
+              : `${input.name} a refusé en ligne le devis ${d.number} de ${contact.name} (${amount}).`,
+            ...(input.comment ? [`Son commentaire : « ${input.comment} »`] : []),
+            accepted ? 'Vous pouvez maintenant le transformer en bon de commande ou en facture.' : 'Vous pouvez le recontacter pour en savoir plus ou lui proposer un nouveau devis.',
+          ],
+          action: { label: 'Ouvrir le devis', url: `${config.webUrl}/app/ventes/${d.id}` },
+        });
+      }
+    });
+    return this.publicView(token);
+  }
+
 
   async addReminder(t: TenantInfo, id: string, r: { channel: ReminderChannel; note?: string | null; promisedOn?: string | null; sendEmail?: boolean; message?: string | null; to?: string | null }) {
     await this.db.tenant(t.ctx, async (trx) => {
