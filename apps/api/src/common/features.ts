@@ -103,6 +103,10 @@ export const FEATURES: FeatureDef[] = [
     key: 'sage_export', version: '1.6', label: 'Export vers Sage 100',
     description: "Export des écritures validées d'une période pour Sage 100 Comptabilité : fichier à colonnes pour un modèle d'import paramétrable, ou fichier au format Sage (.PNM), encodés en Windows-1252, codes tiers adaptés à Sage.",
   },
+  {
+    key: 'dsf_help', version: '1.6', label: 'Aide à la DSF',
+    description: "Préparation de la déclaration statistique et fiscale : fiche d'identification, bilan actif et passif, compte de résultat aux références de la liasse SYSCOHADA révisé (N et N-1), note sur l'actif immobilisé et les amortissements, contrôles de cohérence, impression et export Excel.",
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);

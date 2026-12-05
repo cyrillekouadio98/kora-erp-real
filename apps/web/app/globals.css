@@ -1314,3 +1314,16 @@ label.msg-person { cursor: pointer; }
 .sage-formats input { margin-top: 3px; }
 .sage-formats ol { margin: 6px 0 0; padding-left: 20px; columns: 2; }
 .btn.disabled { opacity: .55; pointer-events: none; }
+
+/* Aide à la DSF */
+table.dsf tr.total td { font-weight: 700; background: var(--surface-2); }
+table.dsf th.c { text-align: center; }
+.dsf-id th { text-align: left; width: 38%; color: var(--muted); font-weight: 600; text-transform: none; letter-spacing: 0; font-size: 14px; }
+.dsf-badge { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center; background: var(--surface-2); color: var(--ok, #1d8a4e); }
+.btn.primary .dsf-badge { background: rgba(255, 255, 255, .25); color: inherit; }
+.dsf-badge.bad { background: var(--crit); color: #fff; }
+.dsf-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.dsf-checks li { display: flex; gap: 10px; align-items: flex-start; }
+.dsf-checks .dot { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; background: var(--ok, #1d8a4e); }
+.dsf-checks li.warn .dot { background: var(--warn, #d08a1a); }
+.dsf-checks li.bad .dot { background: var(--crit); }
