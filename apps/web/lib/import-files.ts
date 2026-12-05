@@ -141,7 +141,8 @@ async function readXlsx(buf: ArrayBuffer): Promise<Sheet[]> {
 
 interface Piece { x: number; end: number; y: number; h: number; s: string }
 
-async function readPdf(buf: ArrayBuffer): Promise<Sheet[]> {
+/** Texte d'un PDF ligne par ligne : morceaux de texte regroupés en lignes, puis en cellules (de gauche à droite). */
+async function pdfPieces(buf: ArrayBuffer): Promise<Piece[][]> {
   const pdfjs = await import('pdfjs-dist');
   pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
   const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
@@ -172,6 +173,16 @@ async function readPdf(buf: ArrayBuffer): Promise<Sheet[]> {
       lines.push(cells);
     }
   }
+  return lines;
+}
+
+/** Lignes d'un PDF, chaque ligne étant la liste de ses cellules ; vide pour un document scanné (sans texte). */
+export async function pdfLines(buf: ArrayBuffer): Promise<string[][]> {
+  return (await pdfPieces(buf)).map((l) => l.map((c) => c.s.trim()).filter(Boolean)).filter((l) => l.length);
+}
+
+async function readPdf(buf: ArrayBuffer): Promise<Sheet[]> {
+  const lines = await pdfPieces(buf);
   if (!lines.length) throw new Error("Ce PDF ne contient pas de texte lisible (document scanné ?) : importez plutôt le fichier Excel ou CSV d'origine.");
   // Colonnes : intervalles des lignes les plus remplies (en-têtes et lignes de détail), fusionnés quand ils se chevauchent.
   const widest = Math.max(...lines.map((l) => l.length));

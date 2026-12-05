@@ -9,11 +9,12 @@ import { SalesEditor } from '@/components/sales-editor';
 import { Alert, Field, PaidRows, Pill, useAction } from '@/components/ui';
 import { FxNote, FxPaymentDetail, FxPaymentFields, presented } from '@/components/fx';
 import { AccountSelect } from '@/components/account-select';
+import { PurchaseAttachments } from '@/components/purchase-attachments';
 
 export default function PurchaseDocumentPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { can, ctx } = useSession();
+  const { can, ctx, has } = useSession();
   const bank = !!ctx?.entitlements.modules.includes('bank');
   const [doc, setDoc] = useState<any>(null);
   const [company, setCompany] = useState<any>(null);
@@ -109,6 +110,8 @@ export default function PurchaseDocumentPage() {
             {doc.notes && <p className="small" style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{doc.notes}</p>}
           </article>
         )}
+
+      {isInvoice && has('supplier_invoice_capture') && <PurchaseAttachments documentId={doc.id} canAdd={writable && can('purchases.create')} canRemove={writable && doc.status === 'draft' && can('purchases.update')} />}
 
       {isInvoice && doc.payments.length > 0 && (
         <div className="card no-print"><header><h2>Règlements</h2></header>

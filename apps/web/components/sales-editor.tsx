@@ -37,8 +37,10 @@ const SCOPES = {
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** Saisie d'un brouillon (devis, facture, avoir, bon de commande, facture fournisseur), en création ou modification. */
-export function SalesEditor({ type, doc, onSaved, onDirtyChange, scope = 'sales' }: { type: string; doc?: any; onSaved: (doc: any) => void; onDirtyChange?: (dirty: boolean) => void; scope?: keyof typeof SCOPES }) {
+export function SalesEditor({ type, doc, initial, onSaved, onDirtyChange, scope = 'sales' }: { type: string; doc?: any; initial?: any; onSaved: (doc: any) => void; onDirtyChange?: (dirty: boolean) => void; scope?: keyof typeof SCOPES }) {
   const cfg = SCOPES[scope];
+  // Valeurs de départ : le brouillon rouvert, sinon une proposition (facture fournisseur chargée depuis son PDF).
+  const seed = doc ?? initial;
   const { has } = useSession();
   const isCredit = type === 'credit_note';
   const isPurchaseInvoice = scope === 'purchases' && type === 'invoice';
@@ -48,20 +50,20 @@ export function SalesEditor({ type, doc, onSaved, onDirtyChange, scope = 'sales'
   // Entrepôt de départ (vente) ou d'arrivée (achat) : proposé dès qu'il y en a plusieurs
   const movesStock = type === 'invoice' || type === 'order';
   const [warehouses, setWarehouses] = useState<any[]>([]);
-  const [warehouseId, setWarehouseId] = useState<string>(doc?.warehouseId ?? '');
+  const [warehouseId, setWarehouseId] = useState<string>(seed?.warehouseId ?? '');
   const [contacts, setContacts] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
-  const [contactId, setContactId] = useState<string>(doc?.contact?.id ?? '');
-  const [notes, setNotes] = useState<string>(doc?.notes ?? '');
-  const [limitDate, setLimitDate] = useState<string>((limitKey && doc?.[limitKey]) ?? '');
-  const [supplierRef, setSupplierRef] = useState<string>(doc?.supplierRef ?? '');
-  const [customerRef, setCustomerRef] = useState<string>(doc?.customerRef ?? '');
-  const [issueDate, setIssueDate] = useState<string>(doc?.issueDate ?? today());
-  const [lines, setLines] = useState<Line[]>(doc?.lines?.length ? doc.lines.map(fromDoc) : [{ ...EMPTY_LINE }]);
+  const [contactId, setContactId] = useState<string>(seed?.contact?.id ?? '');
+  const [notes, setNotes] = useState<string>(seed?.notes ?? '');
+  const [limitDate, setLimitDate] = useState<string>((limitKey && seed?.[limitKey]) ?? '');
+  const [supplierRef, setSupplierRef] = useState<string>(seed?.supplierRef ?? '');
+  const [customerRef, setCustomerRef] = useState<string>(seed?.customerRef ?? '');
+  const [issueDate, setIssueDate] = useState<string>(seed?.issueDate ?? today());
+  const [lines, setLines] = useState<Line[]>(seed?.lines?.length ? seed.lines.map(fromDoc) : [{ ...EMPTY_LINE }]);
   // Multi-devises : devise du document et cours (francs CFA pour une unité) ; les prix se saisissent dans la devise.
-  const fxOn = has('multi_currency') || (doc?.currency ?? 'XOF') !== 'XOF';
-  const [currency, setCurrency] = useState<string>(doc?.currency ?? 'XOF');
-  const [rate, setRate] = useState<string>(doc?.fx?.rate ? String(doc.fx.rate) : '');
+  const fxOn = has('multi_currency') || (seed?.currency ?? 'XOF') !== 'XOF';
+  const [currency, setCurrency] = useState<string>(seed?.currency ?? 'XOF');
+  const [rate, setRate] = useState<string>(seed?.fx?.rate ? String(seed.fx.rate) : '');
   const [currencies, setCurrencies] = useState<any[]>([]);
   useEffect(() => { if (fxOn) api<any>('/company/fx/rates').then((r) => setCurrencies(r.currencies), () => {}); }, [fxOn]);
   const isFx = currency !== 'XOF';

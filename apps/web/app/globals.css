@@ -1433,3 +1433,12 @@ table.analytic th:last-child, table.analytic td:last-child { background: var(--s
 .journal-line polyline { fill: none; stroke: var(--accent); stroke-width: 2; }
 .journal-axis { display: flex; justify-content: space-between; margin-top: -6px; }
 @media (max-width: 520px) { .journal-grid { grid-template-columns: 1fr; } }
+
+/* Chargement d'une facture fournisseur : le document reçu à gauche, le brouillon proposé à droite. */
+.capture-drop { padding: 48px 18px; }
+.capture { display: grid; grid-template-columns: minmax(320px, 5fr) 7fr; gap: 16px; align-items: start; }
+.capture-file { position: sticky; top: 12px; }
+.capture-file iframe, .capture-file img { width: 100%; height: 78vh; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; object-fit: contain; }
+.capture-form { display: grid; gap: 16px; min-width: 0; }
+.capture-read { display: grid; gap: 6px; }
+@media (max-width: 1000px) { .capture { grid-template-columns: 1fr; } .capture-file { position: static; } .capture-file iframe, .capture-file img { height: 50vh; } }

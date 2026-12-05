@@ -131,6 +131,11 @@ export const FEATURES: FeatureDef[] = [
     description: "Devis, commandes et factures de vente ou d'achat en devise étrangère (euro, dollar…) avec leur cours ; cours de change de l'entreprise (parité fixe de l'euro) ; règlements en devise au cours du jour avec gains et pertes de change ; réévaluation des créances et dettes en devise à la clôture (écarts de conversion, provision des pertes latentes, extourne au 1er janvier).",
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT multi_currency_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
+  {
+    key: 'supplier_invoice_capture', version: '1.6', label: 'Chargement des factures fournisseurs',
+    description: "Le PDF de la facture reçue est lu dans le navigateur (rien n'est envoyé à un service extérieur) : fournisseur reconnu par son NCC ou son nom, référence, dates, lignes, totaux et TVA préremplis dans un brouillon à vérifier, doublons signalés ; le fichier reste joint à la facture fournisseur.",
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT supplier_invoice_capture_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);

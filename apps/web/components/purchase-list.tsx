@@ -12,7 +12,7 @@ const STATUSES = { order: ['draft', 'sent', 'cancelled', 'invoiced'], invoice: [
 
 /** Liste des bons de commande ou des factures fournisseurs. */
 export function PurchaseList({ type }: { type: 'order' | 'invoice' }) {
-  const { can, ctx } = useSession();
+  const { can, ctx, has } = useSession();
   // Plusieurs sites affichés ensemble : le site de chaque document est rappelé.
   const siteOf = (id?: string) => (!ctx?.siteId && (ctx?.sites.length ?? 0) > 1 ? ctx!.sites.find((x) => x.id === id)?.name ?? '' : '');
   const [rows, setRows] = useState<any[] | null>(null);
@@ -31,6 +31,7 @@ export function PurchaseList({ type }: { type: 'order' | 'invoice' }) {
         <div className="row">
           {can('purchases.export') && <a className="btn" href={`/api/company/purchases/documents/export?type=${type}`}>Exporter (CSV)</a>}
           {isInvoice && can('purchases.create') && !ctx?.readOnly && <ImportButton config={PURCHASES_IMPORT} onDone={load} />}
+          {isInvoice && has('supplier_invoice_capture') && can('purchases.create') && !ctx?.readOnly && <Link className="btn" href="/app/achats/charger">Charger une facture</Link>}
           {can('purchases.create') && !ctx?.readOnly && <Link className="btn primary" href={`/app/achats/nouveau?type=${type}`}>{isInvoice ? 'Saisir une facture fournisseur' : 'Nouveau bon de commande'}</Link>}
         </div>
       </div>
