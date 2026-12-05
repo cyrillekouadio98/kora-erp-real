@@ -36,16 +36,18 @@ export default function ExpensesPage() {
   const [form, setForm] = useState<any>(null);
   const [pay, setPay] = useState<any>(null);
   const [accounts, setAccounts] = useState<any[]>([]);
+  const [projects, setProjects] = useState<any[]>([]);
   const [notice, setNotice] = useState('');
   const { busy, error, run, setError } = useAction();
   const load = useCallback(async () => setData(await api(`/company/expenses?scope=${scope}`)), [scope]);
   useEffect(() => { if (has('expenses')) run(load); }, [load]); // eslint-disable-line
+  useEffect(() => { if (has('expenses') && has('projects')) api<any[]>('/company/projects/options').then(setProjects, () => {}); }, []); // eslint-disable-line
   if (!has('expenses')) return <Alert kind="warn">Les notes de frais ne sont pas activées pour votre entreprise. Contactez Kora ERP pour les activer.</Alert>;
   const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setNotice(msg); await load(); });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     run(async () => {
-      const r = await api<any>('/company/expenses', { body: { date: form.date, category: form.category, label: form.label, amount: Number(form.amount), receipt: form.receipt ?? null } });
+      const r = await api<any>('/company/expenses', { body: { date: form.date, category: form.category, label: form.label, amount: Number(form.amount), receipt: form.receipt ?? null, ...(form.projectId ? { projectId: form.projectId } : {}) } });
       setForm(null); setNotice(`Note ${r.code} envoyée pour validation.`); await load();
     });
   };
@@ -70,7 +72,7 @@ export default function ExpensesPage() {
         <thead><tr><th>N°</th>{scope === 'all' && <th>Déclarée par</th>}<th>Date</th><th>Dépense</th><th className="n">Montant</th><th>Justificatif</th><th>État</th><th /></tr></thead>
         <tbody>{data.claims.length ? data.claims.map((c: any) => (
           <tr key={c.id}><td>{c.code}</td>{scope === 'all' && <td>{c.user}</td>}<td>{date(c.date)}</td>
-            <td>{c.label}<div className="small muted">{EXPENSE_CATEGORIES[c.category] ?? c.category}</div></td><td className="n">{money(c.amount)}</td>
+            <td>{c.label}<div className="small muted">{EXPENSE_CATEGORIES[c.category] ?? c.category}{c.project && <> · projet {c.project.number}</>}</div></td><td className="n">{money(c.amount)}</td>
             <td>{c.receipt ? <a href={`/api${c.receipt}`} target="_blank" rel="noreferrer">Voir</a> : <span className="small muted">aucun</span>}</td>
             <td><Pill tone={STATUS[c.status][1]}>{STATUS[c.status][0]}</Pill>{c.rejectReason && <div className="small muted">{c.rejectReason}</div>}{c.decidedBy && c.status !== 'submitted' && <div className="small muted">par {c.decidedBy}</div>}</td>
             <td className="n"><div className="row" style={{ justifyContent: 'flex-end', gap: 6, flexWrap: 'nowrap' }}>
@@ -90,6 +92,8 @@ export default function ExpensesPage() {
           <label className="field">Catégorie<select className="input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{CATEGORIES.map((k) => <option key={k} value={k}>{EXPENSE_CATEGORIES[k]}</option>)}</select></label>
           <Field label="Description" required minLength={2} placeholder="Ex. taxi livraison client Cocody" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
           <Field label="Montant TTC (FCFA)" type="number" min={1} step="any" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+          {projects.length > 0 && <label className="field">Projet ou chantier (facultatif)<select className="input" value={form.projectId ?? ''} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+            <option value="">— Aucun —</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.number} · {p.title}</option>)}</select></label>}
         </div>
         <label className="field">Justificatif (photo du ticket ou PDF)
           <input className="input" type="file" accept="image/*,application/pdf" capture="environment" onChange={async (e) => {

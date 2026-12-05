@@ -12,6 +12,7 @@ import { parse } from '../../common/validation';
 import { DatabaseService, TenantTrx } from '../../db/database.service';
 import { AuditService } from '../audit/audit.service';
 import { isoDate } from '../sales/sales.controller';
+import { PROJECTS, ProjectsService } from '../sales/projects.service';
 import { TreasuryService } from './treasury.service';
 
 const FEATURE = 'expenses';
@@ -33,7 +34,7 @@ function parseReceipt(dataUrl: string) {
 @ApiTags('Trésorerie')
 @Controller('company/expenses')
 export class ExpensesController {
-  constructor(private readonly db: DatabaseService, private readonly audit: AuditService, private readonly treasury: TreasuryService) {}
+  constructor(private readonly db: DatabaseService, private readonly audit: AuditService, private readonly treasury: TreasuryService, private readonly projects: ProjectsService) {}
 
   /** Responsable des notes de frais : qui peut enregistrer des dépenses de trésorerie. */
   private manager(t: TenantInfo) { return t.permissions.has('cash.create'); }
@@ -53,12 +54,15 @@ export class ExpensesController {
     return this.db.tenant(t.ctx, async (trx) => {
       let q = trx.selectFrom('expense_claim as e').innerJoin('user_account as u', 'u.id', 'e.user_id').leftJoin('user_account as d', 'd.id', 'e.decided_by')
         .leftJoin('expense_receipt as r', (j) => j.onRef('r.claim_id', '=', 'e.id').onRef('r.company_id', '=', 'e.company_id'))
+        .leftJoin('project as p', (j) => j.onRef('p.id', '=', 'e.project_id').onRef('p.company_id', '=', 'e.company_id'))
+        .select(['p.number as project_number', 'p.title as project_title', 'e.project_id'])
         .select(['e.id', 'e.code', 'e.user_id', 'u.full_name as user', 'e.date', 'e.category', 'e.label', 'e.amount', 'e.status', 'd.full_name as decided_by', 'e.decided_at', 'e.reject_reason', 'e.paid_at', 'e.created_at', 'r.mime as receipt_mime']);
       if (f.scope === 'mine') q = q.where('e.user_id', '=', t.ctx.userId);
       if (f.status) q = q.where('e.status', '=', f.status);
       const rows = await q.orderBy('e.created_at', 'desc').limit(500).execute();
       const claims = rows.map((r) => ({ id: r.id, code: r.code, userId: r.user_id, user: r.user, date: r.date, category: r.category, label: r.label, amount: Number(r.amount), status: r.status,
-        decidedBy: r.decided_by, decidedAt: r.decided_at, rejectReason: r.reject_reason, paidAt: r.paid_at, createdAt: r.created_at, receipt: r.receipt_mime ? `/company/expenses/${r.id}/receipt` : null }));
+        decidedBy: r.decided_by, decidedAt: r.decided_at, rejectReason: r.reject_reason, paidAt: r.paid_at, createdAt: r.created_at,
+        project: r.project_id ? { id: r.project_id, number: r.project_number, title: r.project_title } : null, receipt: r.receipt_mime ? `/company/expenses/${r.id}/receipt` : null }));
       const sum = (s: string) => claims.filter((c) => c.status === s).reduce((x, c) => x + c.amount, 0);
       return { manager: this.manager(t), claims, totals: { submitted: sum('submitted'), approved: sum('approved'), paid: sum('paid') } };
     });
@@ -72,14 +76,17 @@ export class ExpensesController {
       label: z.string().trim().min(2, { message: 'Décrivez la dépense' }).max(200),
       amount: z.coerce.number().positive({ message: 'Le montant doit être positif' }).max(1e9).transform((v) => Math.round(v)),
       receipt: receipt.nullable().optional(),
+      projectId: z.string().uuid({ message: 'Projet introuvable' }).nullable().optional(),
     }).strict(), body);
     if (input.date > today()) throw badRequest('La date de la dépense ne peut pas être dans le futur.', undefined, 'future_date');
     if (t.readOnly) throw forbidden();
     const file = input.receipt ? parseReceipt(input.receipt) : null;
     return this.db.tenant(t.ctx, async (trx) => {
+      if (input.projectId && !t.features.has(PROJECTS)) throw badRequest('Les projets ne sont pas activés.', undefined, 'projects_disabled');
+      if (input.projectId) await this.projects.assertOpen(trx, t, input.projectId);
       const code = await nextNumber(trx, t.companyId, 'expense_claim', 'NDF');
       const c = await trx.insertInto('expense_claim').values({ company_id: t.companyId, code, user_id: t.ctx.userId, date: input.date, category: input.category, label: input.label, amount: input.amount,
-        decided_by: null, decided_at: null, reject_reason: null, movement_id: null, paid_at: null }).returning('id').executeTakeFirstOrThrow();
+        project_id: input.projectId ?? null, decided_by: null, decided_at: null, reject_reason: null, movement_id: null, paid_at: null }).returning('id').executeTakeFirstOrThrow();
       if (file) await trx.insertInto('expense_receipt').values({ company_id: t.companyId, claim_id: c.id, mime: file.mime, data: file.data }).execute();
       await this.audit.tenant(trx, t.ctx, { action: 'expense_claim.submitted', entityType: 'expense_claim', entityId: c.id, data: { code, amount: input.amount, label: input.label } });
       return { id: c.id, code };

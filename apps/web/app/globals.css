@@ -1514,3 +1514,14 @@ table.analytic th:last-child, table.analytic td:last-child { background: var(--s
 .quote-decision.refused { border-color: var(--line); }
 .quote-consent { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.4; }
 .quote-consent input { margin-top: 3px; }
+
+/* Projets et suivi du temps */
+.err-text { color: var(--crit); }
+.milestones { display: grid; gap: 8px; }
+.milestone-row { flex-wrap: nowrap; align-items: center; }
+.milestone-row > .input { flex: 1; min-width: 0; }
+.project-docs { display: grid; gap: 6px; }
+.project-docs + .project-docs { border-top: 1px solid var(--line); padding-top: 12px; }
+.time-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.time-form .field { flex: 1; min-width: 150px; }
+.time-day td { background: var(--accent-soft); }

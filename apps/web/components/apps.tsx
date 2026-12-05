@@ -3,6 +3,11 @@
 const P = '#8a4f7d', T = '#5ccfb8', O = '#f08a3c', C = '#ef7b7b', Y = '#f4bf4f', N = '#2c5d7c', B = '#4f9be8', G = '#2f9a72', W = '#ffffff';
 
 const ICONS: Record<string, React.ReactNode> = {
+  timesheet: <>
+    <circle cx="24" cy="25" r="18" fill={O} /><circle cx="24" cy="25" r="13" fill={W} />
+    <rect x="20" y="3" width="8" height="5" rx="2" fill={N} />
+    <path d="M24 16v9l6 4" stroke={N} strokeWidth="3.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+  </>,
   dashboard: <>
     <rect x="6" y="26" width="10" height="16" rx="2" fill={P} /><rect x="19" y="16" width="10" height="26" rx="2" fill={C} /><rect x="32" y="6" width="10" height="36" rx="2" fill={Y} />
   </>,
@@ -158,6 +163,7 @@ export const APPS: App[] = [
     { href: '/app/ventes/devis', label: 'Devis' }, { href: '/app/ventes/commandes', label: 'Bons de commande' }, { href: '/app/ventes/factures', label: 'Factures' },
     { href: '/app/ventes/avoirs', label: 'Avoirs' }, { href: '/app/ventes/relances', label: 'Relances clients' }, { href: '/app/ventes/relances-auto', label: 'Relances automatiques', feature: 'auto_reminders' }, { href: '/app/ventes/listes-prix', label: 'Listes de prix', feature: 'price_lists' },
     { href: '/app/ventes/contrats', label: 'Contrats', feature: 'contracts' },
+    { href: '/app/ventes/projets', label: 'Projets', feature: 'projects' },
     { href: '/app/ventes/commissions', label: 'Commissions', feature: 'commissions' },
   ] },
   { key: 'crm', label: 'CRM', href: '/app/crm', perm: 'sales.read', feature: 'crm', base: '/app/crm', pages: [
@@ -198,6 +204,7 @@ export const APPS: App[] = [
   { key: 'expenses', label: 'Notes de frais', href: '/app/notes-de-frais', feature: 'expenses' },
   { key: 'messages', label: 'Messages', href: '/app/messages', perm: 'messages.self', feature: 'internal_messages' },
   { key: 'tasks', label: 'Tâches', href: '/app/taches', feature: 'todo' },
+  { key: 'timesheet', label: 'Temps passés', href: '/app/temps', feature: 'projects' },
   { key: 'sites', label: 'Sites et magasins', href: '/app/sites', perm: 'sales.read', pages: [
     { href: '/app/sites', label: 'Comparatif' }, { href: '/app/sites/parametres', label: 'Sites', perm: 'settings.read' },
   ] },
@@ -219,7 +226,7 @@ export const appLabel = (a: { key: string; label: string }, activity?: string) =
 /** Teinte (degrés HSL) de chaque application, reprise de la couleur dominante de son icône : elle colore l'intérieur du module. */
 export const APP_HUE: Record<string, number> = {
   dashboard: 262, daily: 32, sales: 22, crm: 330, pos: 340, purchases: 172, treasury: 40, reports: 222, accounting: 206, stock: 318, calendar: 214, products: 2,
-  contacts: 296, employees: 212, leave: 192, evaluations: 44, payroll: 152, me: 172, expenses: 168, messages: 250, tasks: 248, sites: 22, company: 206, users: 280,
+  contacts: 296, employees: 212, leave: 192, evaluations: 44, payroll: 152, me: 172, expenses: 168, messages: 250, tasks: 248, timesheet: 28, sites: 22, company: 206, users: 280,
   roles: 44, billing: 172, odoo: 280, emails: 2, audit: 214, support: 2, security: 152, manual: 196,
 };
 

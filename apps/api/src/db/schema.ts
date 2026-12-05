@@ -163,6 +163,7 @@ export interface SalesDocumentTable {
   salesperson_id?: string | null;
   contract_id?: string | null; period_start?: string | null; period_end?: string | null;
   online_decision_at?: TsNullable; online_decision_name?: string | null; online_decision_comment?: string | null;
+  project_id?: string | null;
   validated_at: TsNullable; validated_by: string | null; created_by: string | null; created_at: Generated<Date>; updated_at: Generated<Date>;
 }
 export interface SalesDocumentLineTable {
@@ -196,6 +197,7 @@ export interface PurchaseDocumentTable {
   fx_rate: FxNum; fx_total_ht: FxNum; fx_total_vat: FxNum; fx_total_ttc: FxNum; fx_paid_amount: NumDefault;
   source_order_id: string | null; warehouse_id: string | null; validated_at: TsNullable; validated_by: string | null; created_by: string | null; created_at: Generated<Date>; updated_at: Generated<Date>;
   approval_status: ColumnType<'pending' | 'approved' | 'rejected' | null, 'pending' | 'approved' | 'rejected' | null | undefined, 'pending' | 'approved' | 'rejected' | null>; approval_round: Generated<number>;
+  project_id?: string | null;
 }
 /** Validation des achats : paliers de montant TTC confiés à un rôle, et historique des soumissions, accords et refus. */
 export interface PurchaseApprovalLevelTable { company_id: string; id: Generated<string>; min_amount: string | number; role_id: string; created_at: Generated<Date>; }
@@ -255,6 +257,7 @@ export interface StockDocumentTable {
   warehouse_id: string; dest_warehouse_id: string | null; reason: string; contact_id: string | null; treasury_account_id: string | null; treasury_movement_id: string | null;
   reference: string | null; notes: string | null; total_value: NumDefault; validated_at: TsNullable; validated_by: string | null; created_by: string | null;
   created_at: Generated<Date>; updated_at: Generated<Date>;
+  project_id?: string | null;
 }
 export interface StockDocumentLineTable {
   company_id: string; id: Generated<string>; document_id: string; position: number; product_id: string;
@@ -387,6 +390,7 @@ export interface ExpenseClaimTable {
   company_id: string; id: Generated<string>; code: string; user_id: string; date: DateCol; category: string; label: string; amount: Num;
   status: Generated<'submitted' | 'approved' | 'rejected' | 'paid'>; decided_by: string | null; decided_at: TsNullable; reject_reason: string | null;
   movement_id: string | null; paid_at: TsNullable; created_at: Generated<Date>;
+  project_id?: string | null;
 }
 export interface ExpenseReceiptTable { company_id: string; claim_id: string; mime: string; data: Buffer; updated_at: Generated<Date>; }
 
@@ -458,7 +462,20 @@ export interface SalesContractLineTable {
   company_id: string; id: Generated<string>; contract_id: string; position: number; product_id: string | null; description: string;
   quantity: Num; unit_price: Num; discount_pct: NumDefault; vat_rate: Num;
 }
+/** Projets et suivi du temps (fonctionnalité projects). */
+export interface ProjectTable {
+  company_id: string; id: Generated<string>; number: string; contact_id: string; site_id: string | null; title: string; billing_mode: 'fixed' | 'time';
+  fixed_amount: NumNullable; hourly_rate: NumNullable; vat_rate: NumDefault; budget_hours: NumNullable; start_date: string; end_date: string | null;
+  status: Generated<'active' | 'closed'>; notes: string | null; created_by: string | null; created_at: Generated<Date>; updated_at: Generated<Date>;
+}
+export interface ProjectMilestoneTable { company_id: string; id: Generated<string>; project_id: string; position: number; label: string; pct: Num; invoice_id: string | null; }
+export interface ProjectCostRateTable { company_id: string; employee_id: string; hourly_cost: Num; updated_at: Generated<Date>; }
+export interface ProjectTimeEntryTable {
+  company_id: string; id: Generated<string>; project_id: string; employee_id: string; date: string; hours: Num; note: string | null; billable: Generated<boolean>;
+  invoice_id: string | null; created_by: string | null; created_at: Generated<Date>;
+}
 export interface DB {
+  project: ProjectTable; project_milestone: ProjectMilestoneTable; project_cost_rate: ProjectCostRateTable; project_time_entry: ProjectTimeEntryTable;
   user_account: UserAccountTable; platform_role_assignment: PlatformRoleAssignmentTable; user_session: UserSessionTable;
   company: CompanyTable; company_membership: CompanyMembershipTable; role: RoleTable; membership_role: MembershipRoleTable;
   invitation: InvitationTable; company_setup: CompanySetupTable; plan: PlanTable; plan_version: PlanVersionTable; subscription: SubscriptionTable;

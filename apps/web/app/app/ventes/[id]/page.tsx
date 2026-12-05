@@ -149,6 +149,7 @@ export default function SalesDocumentPage() {
       <Chain doc={doc} />
       {doc.status !== 'draft' && <Salesperson key={doc.salespersonId ?? 'none'} doc={doc} onChange={load} />}
       {doc.onlineDecision && <Alert kind={doc.status === 'accepted' ? 'ok' : 'warn'}>{doc.status === 'accepted' ? 'Accepté' : 'Refusé'} en ligne par <b>{doc.onlineDecision.name}</b> le {dateTime(doc.onlineDecision.at)}{doc.status === 'accepted' ? ' (« Bon pour accord »)' : ''}.{doc.onlineDecision.comment && <> Commentaire : « {doc.onlineDecision.comment} »</>}</Alert>}
+      {doc.project && <Alert kind="info">Facture du projet <Link href={`/app/ventes/projets/${doc.project.id}`}>{doc.project.number}</Link> — {doc.project.title}.</Alert>}
       {doc.contract && <Alert kind="info">Facture du contrat <Link href={`/app/ventes/contrats/${doc.contract.id}`}>{doc.contract.number}</Link>, période du {date(doc.contract.periodStart)} au {date(doc.contract.periodEnd)}.</Alert>}
       {doc.related?.filter((r: any) => r.type === 'credit_note' || isCredit).map((r: any) => <Alert key={r.id} kind="info">{relation(doc, r)} <Link href={`/app/ventes/${r.id}`}>{r.number ?? 'brouillon'}</Link>{r.status === 'draft' ? ' (brouillon à émettre)' : ''}.</Alert>)}
       {doc.refundDue > 0 && <Alert kind="warn">Le client a payé <b>{money(doc.refundDue)}</b> de plus que ce qu'il doit après avoir : ce trop-perçu est à lui rembourser.
