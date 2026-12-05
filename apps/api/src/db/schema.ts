@@ -164,6 +164,7 @@ export interface SalesDocumentTable {
   contract_id?: string | null; period_start?: string | null; period_end?: string | null;
   online_decision_at?: TsNullable; online_decision_name?: string | null; online_decision_comment?: string | null;
   project_id?: string | null;
+  retention_pct?: NumNullable; retention_amount?: NumDefault; retention_released_at?: TsNullable; retention_held?: ColumnType<string, never, never>; advance_recovery?: NumDefault;
   validated_at: TsNullable; validated_by: string | null; created_by: string | null; created_at: Generated<Date>; updated_at: Generated<Date>;
 }
 export interface SalesDocumentLineTable {
@@ -231,7 +232,7 @@ export interface CompanyFormationStepTable {
 
 export interface LedgerAccountTable { company_id: string; code: string; name: string; is_system: Generated<boolean>; archived_at: TsNullable; created_at: Generated<Date>; }
 export interface JournalTable { company_id: string; code: string; name: string; }
-export type EntrySource = 'manual' | 'sales_document' | 'purchase_document' | 'treasury_movement' | 'treasury_opening' | 'stock_opening' | 'stock_variation' | 'payroll_run' | 'year_closing' | 'formation' | 'fixed_asset' | 'pos_session' | 'reversal' | 'year_end_adjustment' | 'year_end_reversal' | 'tax_return' | 'fx_revaluation';
+export type EntrySource = 'manual' | 'sales_document' | 'purchase_document' | 'treasury_movement' | 'treasury_opening' | 'stock_opening' | 'stock_variation' | 'payroll_run' | 'year_closing' | 'formation' | 'fixed_asset' | 'pos_session' | 'reversal' | 'year_end_adjustment' | 'year_end_reversal' | 'tax_return' | 'fx_revaluation' | 'retention_release';
 export interface JournalEntryTable {
   company_id: string; site_id: string | null; id: Generated<string>; journal_code: string; number: string | null; date: string; label: string; reference: string | null;
   status: Generated<'draft' | 'posted'>; source_type: EntrySource; source_id: string | null; reversal_of: string | null; reversed_by: string | null;
@@ -467,6 +468,8 @@ export interface ProjectTable {
   company_id: string; id: Generated<string>; number: string; contact_id: string; site_id: string | null; title: string; billing_mode: 'fixed' | 'time';
   fixed_amount: NumNullable; hourly_rate: NumNullable; vat_rate: NumDefault; budget_hours: NumNullable; start_date: string; end_date: string | null;
   status: Generated<'active' | 'closed'>; notes: string | null; created_by: string | null; created_at: Generated<Date>; updated_at: Generated<Date>;
+  retention_pct: NumNullable; advance_pct: NumNullable; advance_invoice_id: ColumnType<string | null, string | null | undefined, string | null>;
+  reception_date: DateNullable; retention_release_date: DateNullable; retention_released_at: TsNullable;
 }
 export interface ProjectMilestoneTable { company_id: string; id: Generated<string>; project_id: string; position: number; label: string; pct: Num; invoice_id: string | null; }
 export interface ProjectCostRateTable { company_id: string; employee_id: string; hourly_cost: Num; updated_at: Generated<Date>; }

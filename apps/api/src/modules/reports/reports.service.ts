@@ -147,7 +147,7 @@ export class ReportsService {
       // Encours à ce jour : factures émises non soldées.
       const open = await inScope(trx.selectFrom('sales_document as d').innerJoin('contact as c', (j) => j.onRef('c.id', '=', 'd.contact_id').onRef('c.company_id', '=', 'd.company_id'))
         .where('d.type', '=', 'invoice').where('d.status', 'in', ['issued', 'partially_paid'])
-        .select(['c.id', 'c.code', 'c.name', 'd.due_date', 'd.total_ttc', 'd.paid_amount', 'd.credited_amount', 'd.refunded_amount']), t, 'd.site_id').execute();
+        .select(['c.id', 'c.code', 'c.name', 'd.due_date', 'd.total_ttc', 'd.paid_amount', 'd.credited_amount', 'd.refunded_amount', 'd.retention_held']), t, 'd.site_id').execute();
       // Délai de paiement : factures soldées dans la période, de l'émission au dernier encaissement.
       const delay = await inScope(trx.selectFrom('sales_document as d')
         .innerJoin(trx.selectFrom('sales_payment').select(['document_id', sql<string>`max(paid_on)`.as('last')]).groupBy('document_id').as('lp'), 'lp.document_id', 'd.id')

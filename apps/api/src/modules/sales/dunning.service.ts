@@ -43,7 +43,7 @@ export class DunningService implements OnApplicationBootstrap, OnModuleDestroy {
   /** Factures à relancer aujourd'hui, avec l'étape à envoyer, ou la raison pour laquelle elles ne partent pas. */
   async due(trx: TenantTrx, steps: DunningStep[], now = today()) {
     const rows = await trx.selectFrom('sales_document as d').innerJoin('contact as c', (j) => j.onRef('c.id', '=', 'd.contact_id').onRef('c.company_id', '=', 'd.company_id'))
-      .select((eb) => ['d.id', 'd.number', 'd.due_date', 'd.total_ttc', 'd.paid_amount', 'd.credited_amount', 'd.refunded_amount', 'c.name as contact_name', 'c.email',
+      .select((eb) => ['d.id', 'd.number', 'd.due_date', 'd.total_ttc', 'd.paid_amount', 'd.credited_amount', 'd.refunded_amount', 'd.retention_held', 'c.name as contact_name', 'c.email',
         eb.selectFrom('sales_reminder as r').whereRef('r.document_id', '=', 'd.id').select((e) => e.fn.max('r.auto_step').as('m')).as('sent_step'),
         eb.selectFrom('sales_reminder as r').whereRef('r.document_id', '=', 'd.id').where('r.promised_on', '>=', now).select((e) => e.fn.max('r.promised_on').as('p')).as('promised_on')])
       .where('d.type', '=', 'invoice').where('d.status', 'in', OPEN_INVOICE).where('d.due_date', '<', now).orderBy('d.due_date').execute();

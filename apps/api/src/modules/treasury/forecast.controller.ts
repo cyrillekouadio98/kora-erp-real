@@ -53,7 +53,7 @@ export class CashForecastController {
       const opening = round(balances.reduce((s, a) => s + a.balance, 0));
 
       const sales = await inScope(trx.selectFrom('sales_document as d').innerJoin('contact as c', 'c.id', 'd.contact_id')
-        .select(['d.id', 'd.number', 'c.name', 'd.issue_date', 'd.due_date', sql<string>`d.total_ttc - d.paid_amount - d.credited_amount`.as('due')])
+        .select(['d.id', 'd.number', 'c.name', 'd.issue_date', 'd.due_date', sql<string>`d.total_ttc - d.paid_amount - d.credited_amount - d.retention_held`.as('due')])
         .where('d.type', '=', 'invoice').where('d.status', 'in', ['issued', 'partially_paid']), t, 'd.site_id').execute();
       const purchases = await inScope(trx.selectFrom('purchase_document as d').innerJoin('contact as c', 'c.id', 'd.contact_id')
         .select(['d.id', 'd.number', 'c.name', 'd.issue_date', 'd.due_date', sql<string>`d.total_ttc - d.paid_amount`.as('due')])

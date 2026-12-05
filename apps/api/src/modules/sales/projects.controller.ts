@@ -25,6 +25,10 @@ const Project = z.object({
   startDate: isoDate,
   endDate: isoDate.nullable().optional(),
   notes: z.string().trim().max(2000).transform((v) => v || null).nullable().optional(),
+  retentionPct: z.coerce.number().positive({ message: 'Taux de retenue positif' }).max(20, { message: 'Retenue de garantie : 20 % au plus' }).nullable().optional(),
+  advancePct: z.coerce.number().positive({ message: "Taux d'avance positif" }).max(50, { message: 'Avance de démarrage : 50 % au plus' }).nullable().optional(),
+  receptionDate: isoDate.nullable().optional(),
+  retentionReleaseDate: isoDate.nullable().optional(),
 }).strict();
 const Kind = z.enum(['invoice', 'purchase', 'stock', 'expense'], { message: 'Type de document inconnu' });
 
@@ -121,6 +125,15 @@ export class ProjectsController {
   @Permission('sales.create') @HttpCode(200)
   @Post(':id/milestones/:milestoneId/invoice')
   invoiceMilestone(@Tenant() t: TenantInfo, @Param('id') id: string, @Param('milestoneId') milestoneId: string) { return this.projects.invoiceMilestone(t, id, milestoneId); }
+
+  @Permission('sales.create') @HttpCode(200)
+  @Post(':id/advance-invoice')
+  invoiceAdvance(@Tenant() t: TenantInfo, @Param('id') id: string) { return this.projects.invoiceAdvance(t, id); }
+
+  /** Libération de la retenue de garantie : elle devient exigible et passe en comptabilité de 411700 à 411000. */
+  @Permission('sales.validate') @HttpCode(200)
+  @Post(':id/release-retention')
+  releaseRetention(@Tenant() t: TenantInfo, @Param('id') id: string) { return this.projects.releaseRetention(t, id); }
 
   @Permission('sales.create') @HttpCode(200)
   @Post(':id/invoice-time')

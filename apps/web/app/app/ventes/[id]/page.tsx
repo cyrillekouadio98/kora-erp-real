@@ -149,7 +149,10 @@ export default function SalesDocumentPage() {
       <Chain doc={doc} />
       {doc.status !== 'draft' && <Salesperson key={doc.salespersonId ?? 'none'} doc={doc} onChange={load} />}
       {doc.onlineDecision && <Alert kind={doc.status === 'accepted' ? 'ok' : 'warn'}>{doc.status === 'accepted' ? 'Accepté' : 'Refusé'} en ligne par <b>{doc.onlineDecision.name}</b> le {dateTime(doc.onlineDecision.at)}{doc.status === 'accepted' ? ' (« Bon pour accord »)' : ''}.{doc.onlineDecision.comment && <> Commentaire : « {doc.onlineDecision.comment} »</>}</Alert>}
-      {doc.project && <Alert kind="info">Facture du projet <Link href={`/app/ventes/projets/${doc.project.id}`}>{doc.project.number}</Link> — {doc.project.title}.</Alert>}
+      {doc.project && <Alert kind="info">Facture du projet <Link href={`/app/ventes/projets/${doc.project.id}`}>{doc.project.number}</Link> — {doc.project.title}.
+        {doc.retention && (doc.retention.releasedAt
+          ? <> Retenue de garantie de {money(doc.retention.amount)} libérée le {date(doc.retention.releasedAt)} : elle est exigible.</>
+          : <> Retenue de garantie de {money(doc.retention.amount)} ({doc.retention.pct.toLocaleString('fr-FR')} % du TTC) : elle n&apos;est pas réclamée avant sa libération, depuis le projet.</>)}</Alert>}
       {doc.contract && <Alert kind="info">Facture du contrat <Link href={`/app/ventes/contrats/${doc.contract.id}`}>{doc.contract.number}</Link>, période du {date(doc.contract.periodStart)} au {date(doc.contract.periodEnd)}.</Alert>}
       {doc.related?.filter((r: any) => r.type === 'credit_note' || isCredit).map((r: any) => <Alert key={r.id} kind="info">{relation(doc, r)} <Link href={`/app/ventes/${r.id}`}>{r.number ?? 'brouillon'}</Link>{r.status === 'draft' ? ' (brouillon à émettre)' : ''}.</Alert>)}
       {doc.refundDue > 0 && <Alert kind="warn">Le client a payé <b>{money(doc.refundDue)}</b> de plus que ce qu'il doit après avoir : ce trop-perçu est à lui rembourser.
@@ -189,6 +192,8 @@ export default function SalesDocumentPage() {
               <table className="vat"><thead><tr><th>Taux</th><th className="n">Base HT</th><th className="n">TVA</th></tr></thead>
                 <tbody>{v.doc.vatBreakdown.map((r: any) => <tr key={r.rate}><td>{r.rate} %</td><td className="n">{v.fmt(r.base)}</td><td className="n">{v.fmt(r.vat)}</td></tr>)}</tbody></table>
               <dl className="totals">{v.doc.lines.some((l: any) => l.discount > 0) && <><dt>Remises accordées</dt><dd>− {v.fmt(v.doc.lines.reduce((x: number, l: any) => x + (l.discount ?? 0), 0))}</dd></>}<dt>Total HT</dt><dd>{v.fmt(v.doc.totalHt)}</dd><dt>TVA</dt><dd>{v.fmt(v.doc.totalVat)}</dd><dt className="grand">Total TTC</dt><dd className="grand">{v.fmt(v.doc.totalTtc)}</dd>
+                {isInvoice && doc.retention && <><dt>Retenue de garantie ({doc.retention.pct.toLocaleString('fr-FR')} %){doc.retention.releasedAt ? ' — libérée' : ''}</dt><dd>− {v.fmt(doc.retention.amount)}</dd>
+                  <dt className="grand">Net à payer</dt><dd className="grand">{v.fmt(doc.retention.netToPay)}</dd></>}
                 {isInvoice && v.doc.creditedAmount > 0 && <><dt>Avoirs</dt><dd>− {v.fmt(v.doc.creditedAmount)}</dd></>}
                 {isInvoice && <PaidRows payments={v.doc.payments} fmt={v.fmt} />}
                 {isInvoice && (v.doc.paidAmount > 0 || v.doc.creditedAmount > 0) && <><dt className="grand">Reste à payer</dt><dd className="grand">{v.fmt(v.doc.remaining)}</dd></>}</dl>

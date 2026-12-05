@@ -104,6 +104,25 @@ export default function ProjectPage() {
         <p className="small muted" style={{ margin: 0 }}>Montants HT. Comptent : factures fournisseurs validées, notes de frais validées ou remboursées, bons de sortie validés (au coût moyen), heures × coût horaire de chaque employé.</p>
       </section>}
 
+      {(p.advance || p.retention) && <section className="card">
+        <header><h2>Avance et retenue de garantie</h2></header>
+        {p.retention?.due && <Alert kind="warn">La date de libération de la retenue de garantie ({date(p.retention.releaseDate)}) est arrivée : libérez-la pour la réclamer au client.</Alert>}
+        <div className="contract-facts">
+          {p.advance && <div><span className="small muted">Avance de démarrage · {p.advance.pct.toLocaleString('fr-FR')} %</span><b>{money(p.advance.amount)} HT</b>
+            <span className="small muted">{p.advance.invoice
+              ? <>facture <Link href={`/app/ventes/${p.advance.invoice.id}`}>{p.advance.invoice.number ?? 'brouillon'}</Link> · remboursé {money(p.advance.recovered)}, reste {money(p.advance.remaining)}</>
+              : 'pas encore facturée'}</span>
+            {!p.advance.invoice && writable && can('sales.create') && <button className="btn sm primary" style={{ marginTop: 6, alignSelf: 'flex-start' }} disabled={busy} onClick={() => invoice('advance-invoice')}>Préparer la facture d&apos;avance</button>}</div>}
+          {p.retention && <div><span className="small muted">Retenue de garantie · {p.retention.pct.toLocaleString('fr-FR')} % du TTC</span>
+            <b>{money(p.retention.held)} retenus</b>
+            <span className="small muted">{p.retention.releasedAt ? `libérée le ${date(p.retention.releasedAt)} (${money(p.retention.retained)})` : `${money(p.retention.retained)} sur les factures émises`}</span></div>}
+          {p.retention && <div><span className="small muted">Réception des travaux</span><b>{p.retention.receptionDate ? date(p.retention.receptionDate) : 'non indiquée'}</b>
+            <span className="small muted">{p.retention.releaseDate ? `libération prévue le ${date(p.retention.releaseDate)}` : 'indiquez-la avec « Modifier »'}</span>
+            {!p.retention.releasedAt && p.retention.held > 0 && writable && can('sales.validate') && <button className={`btn sm${p.retention.due ? ' primary' : ''}`} style={{ marginTop: 6, alignSelf: 'flex-start' }} disabled={busy}
+              onClick={() => { if (window.confirm(`Libérer la retenue de garantie (${money(p.retention.held)}) ? Elle devient exigible et sera réclamée au client.`)) run(async () => { const r = await api<any>(`/company/projects/${id}/release-retention`, { body: {} }); setP(r.project); setNotice(`Retenue de garantie libérée : ${money(r.released)} à encaisser.`); }); }}>Libérer la retenue</button>}</div>}
+        </div>
+      </section>}
+
       <section className="card">
         <header><h2>{fixed ? 'Jalons de facturation' : 'Facturation des heures'}</h2>
           {fixed && edit && !milestones && <button className="btn sm" onClick={() => setMilestones(p.milestones.filter((m: any) => !m.invoice).map((m: any) => ({ label: m.label, pct: String(m.pct) })))}>Modifier les jalons</button>}</header>
@@ -133,10 +152,12 @@ export default function ProjectPage() {
         <header><h2>Factures du projet</h2><span className="small muted">{p.invoices.length}</span></header>
         {!p.invoices.length ? <p className="small muted" style={{ margin: 0 }}>Aucune facture pour l&apos;instant.</p>
           : <div className="table-wrap"><table>
-            <thead><tr><th>Facture</th><th>Date</th><th>État</th><th className="n">HT</th><th className="n">TTC</th></tr></thead>
+            <thead><tr><th>Facture</th><th>Date</th><th>État</th><th className="n">HT</th><th className="n">TTC</th>{p.retention && <th className="n">Retenue</th>}</tr></thead>
             <tbody>{p.invoices.map((i: any) => { const s = docStatus('invoice', i.status); return (
-              <tr key={i.id}><td><Link href={`/app/ventes/${i.id}`}>{i.number ?? 'Brouillon'}</Link></td><td>{date(i.issueDate)}</td><td><Pill tone={s[1]}>{s[0]}</Pill></td>
-                <td className="n">{money(i.totalHt)}</td><td className="n">{money(i.totalTtc)}</td></tr>); })}</tbody>
+              <tr key={i.id}><td><Link href={`/app/ventes/${i.id}`}>{i.number ?? 'Brouillon'}</Link>{i.isAdvance && <div className="small muted">avance de démarrage</div>}{i.advanceRecovery > 0 && <div className="small muted">avance remboursée {money(i.advanceRecovery)}</div>}</td>
+                <td>{date(i.issueDate)}</td><td><Pill tone={s[1]}>{s[0]}</Pill></td>
+                <td className="n">{money(i.totalHt)}</td><td className="n">{money(i.totalTtc)}</td>
+                {p.retention && <td className="n">{i.retention ? <>{money(i.retention)}{i.retention > 0 && !i.retentionHeld && i.status !== 'draft' && <div className="small muted">libérée</div>}</> : '—'}</td>}</tr>); })}</tbody>
           </table></div>}
         {edit && <div><button className="btn sm" disabled={busy} onClick={() => openPicker('invoice')}>{KINDS.invoice.add}</button></div>}
       </section>

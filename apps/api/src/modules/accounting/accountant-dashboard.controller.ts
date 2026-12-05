@@ -153,7 +153,7 @@ export class AccountantDashboardController {
   private async aging(trx: TenantTrx, kind: 'sales' | 'purchases', today: string) {
     const rows = kind === 'sales'
       ? await trx.selectFrom('sales_document as d').innerJoin('contact as c', (j) => j.onRef('c.id', '=', 'd.contact_id').onRef('c.company_id', '=', 'd.company_id'))
-        .select(['c.id as contactId', 'c.name', 'd.issue_date', 'd.due_date', sql<string>`d.total_ttc - d.paid_amount - d.credited_amount`.as('due')])
+        .select(['c.id as contactId', 'c.name', 'd.issue_date', 'd.due_date', sql<string>`d.total_ttc - d.paid_amount - d.credited_amount - d.retention_held`.as('due')])
         .where('d.type', '=', 'invoice').where('d.status', 'in', ['issued', 'partially_paid']).execute()
       : await trx.selectFrom('purchase_document as d').innerJoin('contact as c', (j) => j.onRef('c.id', '=', 'd.contact_id').onRef('c.company_id', '=', 'd.company_id'))
         .select(['c.id as contactId', 'c.name', 'd.issue_date', 'd.due_date', sql<string>`d.total_ttc - d.paid_amount`.as('due')])
@@ -186,7 +186,7 @@ export class AccountantDashboardController {
    */
   private async dueWeeks(trx: TenantTrx, kind: 'sales' | 'purchases', today: string) {
     const rows = kind === 'sales'
-      ? await trx.selectFrom('sales_document').select(['issue_date', 'due_date', sql<string>`total_ttc - paid_amount - credited_amount`.as('due')])
+      ? await trx.selectFrom('sales_document').select(['issue_date', 'due_date', sql<string>`total_ttc - paid_amount - credited_amount - retention_held`.as('due')])
         .where('type', '=', 'invoice').where('status', 'in', ['issued', 'partially_paid']).execute()
       : await trx.selectFrom('purchase_document').select(['issue_date', 'due_date', sql<string>`total_ttc - paid_amount`.as('due')])
         .where('type', '=', 'invoice').where('status', 'in', ['to_pay', 'partially_paid']).execute();

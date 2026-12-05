@@ -14,7 +14,7 @@ import { AuditService } from '../audit/audit.service';
  */
 export const ACCOUNTS = {
   customer: '411000', supplier: '401000', suspense: '471000', vatCollected: '443100', vatDeductible: '445200', transfer: '585000', otherCharges: '658000', otherIncome: '758000',
-  salesGoods: '701000', salesServices: '706000', purchaseGoods: '601000', purchaseServices: '605000', fxLoss: '676000', fxGain: '776000',
+  retention: '411700', salesGoods: '701000', salesServices: '706000', purchaseGoods: '601000', purchaseServices: '605000', fxLoss: '676000', fxGain: '776000',
 };
 /**
  * Contreparties proposées pour les soldes d'ouverture (stock initial, caisses et banques) :
@@ -166,12 +166,26 @@ export class AccountingService {
     // Un avoir passe la même écriture en sens inverse.
     const flip = d.type === 'credit_note';
     const side = (amount: number, normal: 'debit' | 'credit') => ((normal === 'debit') !== flip ? { debit: amount } : { credit: amount });
-    const out: LineInput[] = [{ account: ACCOUNTS.customer, contactId: d.contact_id, label, ...side(Number(d.total_ttc), 'debit') }];
+    // Retenue de garantie : la part retenue est une créance distincte (411700), reclassée en 411000 à sa libération.
+    const retention = d.type === 'invoice' ? Number(d.retention_amount ?? 0) : 0;
+    const out: LineInput[] = [{ account: ACCOUNTS.customer, contactId: d.contact_id, label, ...side(round(Number(d.total_ttc) - retention), 'debit') }];
+    if (retention > 0) out.push({ account: ACCOUNTS.retention, contactId: d.contact_id, label: `Retenue de garantie — ${label}`, debit: retention });
     for (const l of lines) {
       out.push({ account: salesAccount(l), label, ...side(Number(l.total_ht), 'credit') });
       out.push({ account: ACCOUNTS.vatCollected, label: `TVA facturée ${Number(l.vat_rate)} % — ${d.number}`, ...side(Number(l.total_vat), 'credit') });
     }
     await this.postEntry(trx, t, { journal: 'VT', date: d.issue_date, label, sourceType: 'sales_document', sourceId: d.id, lines: out });
+  }
+
+  /** Libération d'une retenue de garantie : elle devient exigible, 411000 client / 411700 retenue. */
+  async postRetentionRelease(trx: TenantTrx, t: TenantInfo, d: { id: string; number: string | null; contact_id: string; retention_amount?: string | number }, date: string) {
+    const amount = Number(d.retention_amount);
+    if (!(amount > 0) || await this.already(trx, 'retention_release', d.id)) return;
+    const label = `Libération de la retenue de garantie — facture ${d.number}`;
+    await this.postEntry(trx, t, { journal: 'OD', date, label, reference: d.number, sourceType: 'retention_release', sourceId: d.id, lines: [
+      { account: ACCOUNTS.customer, contactId: d.contact_id, label, debit: amount },
+      { account: ACCOUNTS.retention, contactId: d.contact_id, label, credit: amount },
+    ] });
   }
 
   /** Facture fournisseur validée : 60x achats / 4452 TVA récupérable / 401 fournisseur. */

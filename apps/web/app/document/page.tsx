@@ -49,6 +49,8 @@ function PublicDocument() {
           <table className="vat"><thead><tr><th>Taux</th><th className="n">Base HT</th><th className="n">TVA</th></tr></thead>
             <tbody>{v.doc.vatBreakdown.map((r: any) => <tr key={r.rate}><td>{r.rate} %</td><td className="n">{v.fmt(r.base)}</td><td className="n">{v.fmt(r.vat)}</td></tr>)}</tbody></table>
           <dl className="totals">{v.doc.lines.some((l: any) => l.discount > 0) && <><dt>Remises accordées</dt><dd>− {v.fmt(v.doc.lines.reduce((x: number, l: any) => x + (l.discount ?? 0), 0))}</dd></>}<dt>Total HT</dt><dd>{v.fmt(v.doc.totalHt)}</dd><dt>TVA</dt><dd>{v.fmt(v.doc.totalVat)}</dd><dt className="grand">Total TTC</dt><dd className="grand">{v.fmt(v.doc.totalTtc)}</dd>
+                {isInvoice && doc.retention && <><dt>Retenue de garantie ({doc.retention.pct.toLocaleString('fr-FR')} %){doc.retention.releasedAt ? ' — libérée' : ''}</dt><dd>− {v.fmt(doc.retention.amount)}</dd>
+                  <dt className="grand">Net à payer</dt><dd className="grand">{v.fmt(doc.retention.netToPay)}</dd></>}
             {isInvoice && v.doc.creditedAmount > 0 && <><dt>Avoirs</dt><dd>− {v.fmt(v.doc.creditedAmount)}</dd></>}
             {isInvoice && <PaidRows payments={v.doc.payments ?? []} fmt={v.fmt} />}
             {isInvoice && (v.doc.paidAmount > 0 || v.doc.creditedAmount > 0) && <><dt className="grand">Reste à payer</dt><dd className="grand">{v.fmt(v.doc.remaining)}</dd></>}</dl>

@@ -40,7 +40,11 @@ export function ProjectForm({ project, onSaved, onCancel }: { project?: any; onS
     contactId: project?.contact.id ?? '', title: project?.title ?? '', billingMode: project?.billingMode ?? 'fixed',
     fixedAmount: project?.fixedAmount ? String(project.fixedAmount) : '', hourlyRate: project?.hourlyRate ? String(project.hourlyRate) : '', vatRate: project?.vatRate ?? 18,
     budgetHours: project?.budgetHours ? String(project.budgetHours) : '', startDate: project?.startDate ?? today(), endDate: project?.endDate ?? '', notes: project?.notes ?? '',
+    retentionPct: project?.retention ? String(project.retention.pct) : '', advancePct: project?.advance ? String(project.advance.pct) : '',
+    receptionDate: project?.retention?.receptionDate ?? '', retentionReleaseDate: project?.retention?.releaseDate ?? '',
   });
+  const advanceBilled = !!project?.advance?.invoice;
+  const released = !!project?.retention?.releasedAt;
   const [milestones, setMilestones] = useState<MilestoneRow[]>(DEFAULT_MILESTONES);
   const { busy, error, run } = useAction();
   useEffect(() => { api<any[]>('/company/contacts').then((c) => setContacts(c.filter((x) => x.kind !== 'supplier' && !x.archivedAt)), () => {}); }, []);
@@ -56,6 +60,9 @@ export function ProjectForm({ project, onSaved, onCancel }: { project?: any; onS
         fixedAmount: fixed ? Number(f.fixedAmount) : null, hourlyRate: fixed ? null : Number(f.hourlyRate),
         ...(!billed ? { contactId: f.contactId, billingMode: f.billingMode } : {}),
         ...(!project && fixed ? { milestones: milestones.map((m) => ({ label: m.label, pct: Number(m.pct) })) } : {}),
+        ...(!released ? { retentionPct: f.retentionPct ? Number(f.retentionPct) : null } : {}),
+        ...(!advanceBilled ? { advancePct: fixed && f.advancePct ? Number(f.advancePct) : null } : {}),
+        ...(f.retentionPct ? { receptionDate: f.receptionDate || null, ...(f.retentionReleaseDate || project?.retention?.releaseDate ? { retentionReleaseDate: f.retentionReleaseDate || null } : {}) } : {}),
       };
       onSaved(project ? await api(`/company/projects/${project.id}`, { method: 'PATCH', body }) : await api('/company/projects', { body }));
     });
@@ -87,6 +94,22 @@ export function ProjectForm({ project, onSaved, onCancel }: { project?: any; onS
         <Field label="Fin prévue (facultatif)" type="date" min={f.startDate} value={f.endDate} onChange={set('endDate')} />
         <Field label="Budget d'heures (facultatif)" type="number" min={0} step="any" value={f.budgetHours} onChange={set('budgetHours')} />
       </div>
+      <fieldset className="project-guarantees">
+        <legend>Garanties (facultatif)</legend>
+        <div className="grid2">
+          <label className="field">Retenue de garantie (% du TTC de chaque facture)
+            <input className="input" type="number" min="0" max="20" step="any" disabled={released} value={f.retentionPct} onChange={set('retentionPct')} placeholder="Ex. 5" />
+            <span className="small muted">Déduite du net à payer, réclamée après la réception des travaux.</span></label>
+          {fixed && <label className="field">Avance de démarrage (% du forfait)
+            <input className="input" type="number" min="0" max="50" step="any" disabled={advanceBilled} value={f.advancePct} onChange={set('advancePct')} placeholder="Ex. 20" />
+            <span className="small muted">Facturée au début, remboursée au prorata sur chaque situation.</span></label>}
+          {project && f.retentionPct && <>
+            <Field label="Réception des travaux" type="date" value={f.receptionDate} onChange={set('receptionDate')} />
+            <label className="field">Libération de la retenue prévue le
+              <input className="input" type="date" min={f.receptionDate || undefined} value={f.retentionReleaseDate} onChange={set('retentionReleaseDate')} />
+              <span className="small muted">Par défaut, un an après la réception.</span></label></>}
+        </div>
+      </fieldset>
       {!project && fixed && <div className="field">Jalons de facturation
         <MilestonesEditor rows={milestones} onChange={setMilestones} amount={Number(f.fixedAmount || 0)} /></div>}
       <label className="field">Notes (facultatif)<textarea className="input" rows={2} value={f.notes} onChange={set('notes')} /></label>

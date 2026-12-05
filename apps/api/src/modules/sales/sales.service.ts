@@ -60,10 +60,19 @@ export const shownPrice = (l: { quantity: string; unit_price: string; total_ht: 
   return { listPrice: list > unit ? list : null, discount: Math.max(0, Math.round(Number(l.quantity) * base) - Number(l.total_ht)) };
 };
 /** Reste à payer et trop-perçu (le client a payé plus que ce qui reste dû après avoir). */
-export const balance = (d: { total_ttc: string; paid_amount: string; credited_amount: string; refunded_amount?: string }) => {
-  const due = Number(d.total_ttc) - Number(d.paid_amount) - Number(d.credited_amount) + Number(d.refunded_amount ?? 0);
+/** Reste à payer d'une facture ; une retenue de garantie non libérée n'est pas encore exigible. */
+export const balance = (d: { total_ttc: string; paid_amount: string; credited_amount: string; refunded_amount?: string; retention_held?: string | null }) => {
+  const due = Number(d.total_ttc) - Number(d.paid_amount) - Number(d.credited_amount) + Number(d.refunded_amount ?? 0) - Number(d.retention_held ?? 0);
   return { remaining: Math.max(0, due), refundDue: Math.max(0, -due) };
 };
+
+/** Retenue de garantie d'une facture : montant figé à l'émission (estimé sur le TTC tant qu'elle est en brouillon). */
+export const retentionOf = (d: { total_ttc: string; retention_pct?: string | null }) => Math.round(Number(d.total_ttc) * Number(d.retention_pct ?? 0) / 100);
+export function retentionView(d: { type: string; status: string; total_ttc: string; retention_pct?: string | null; retention_amount?: string; retention_released_at?: Date | null }) {
+  if (d.type !== 'invoice' || !d.retention_pct) return null;
+  const amount = d.status === 'draft' ? retentionOf(d) : Number(d.retention_amount ?? 0);
+  return { pct: Number(d.retention_pct), amount, held: d.retention_released_at ? 0 : amount, releasedAt: d.retention_released_at ?? null, netToPay: Number(d.total_ttc) - amount };
+}
 
 export function computeTotals(lines: LineInput[]) {
   const totals = lines.map(computeLine);
@@ -150,7 +159,7 @@ export class SalesService {
     return this.db.tenant(t.ctx, async (trx) => {
       let q = trx.selectFrom('sales_document as d').innerJoin('contact as c', (j) => j.onRef('c.id', '=', 'd.contact_id').onRef('c.company_id', '=', 'd.company_id'))
         .select(['d.id', 'd.type', 'd.status', 'd.number', 'd.issue_date as issueDate', 'd.due_date as dueDate', 'd.valid_until as validUntil',
-          'd.total_ht as totalHt', 'd.total_vat as totalVat', 'd.total_ttc as totalTtc', 'd.paid_amount as paidAmount', 'd.credited_amount as creditedAmount', 'd.refunded_amount as refundedAmount', 'd.currency', 'd.fx_total_ttc as fxTotalTtc',
+          'd.total_ht as totalHt', 'd.total_vat as totalVat', 'd.total_ttc as totalTtc', 'd.paid_amount as paidAmount', 'd.credited_amount as creditedAmount', 'd.refunded_amount as refundedAmount', 'd.retention_held as retentionHeld', 'd.currency', 'd.fx_total_ttc as fxTotalTtc',
           'd.delivery_date as deliveryDate', 'd.customer_ref as customerRef', 'd.created_at as createdAt', 'd.validated_at as validatedAt',
           'c.id as contactId', 'c.name as contactName', 'c.code as contactCode', 'd.site_id as siteId',
           (eb) => eb.selectFrom('site as s').select('s.name').whereRef('s.id', '=', 'd.site_id').whereRef('s.company_id', '=', 'd.company_id').as('siteName')])
@@ -172,8 +181,10 @@ export class SalesService {
         items: items.get(r.id)?.join(', ') ?? '',
         ...r, totalHt: Number(r.totalHt), totalVat: Number(r.totalVat), totalTtc: Number(r.totalTtc), paidAmount: Number(r.paidAmount), creditedAmount: Number(r.creditedAmount),
         fxTotalTtc: r.fxTotalTtc === null ? null : Number(r.fxTotalTtc),
-        remaining: r.type === 'invoice' && r.status !== 'draft' ? balance({ total_ttc: r.totalTtc, paid_amount: r.paidAmount, credited_amount: r.creditedAmount, refunded_amount: r.refundedAmount }).remaining : 0,
-        overdue: r.type === 'invoice' && OPEN_INVOICE.includes(r.status) && !!r.dueDate && r.dueDate < now,
+        remaining: r.type === 'invoice' && r.status !== 'draft' ? balance({ total_ttc: r.totalTtc, paid_amount: r.paidAmount, credited_amount: r.creditedAmount, refunded_amount: r.refundedAmount, retention_held: r.retentionHeld }).remaining : 0,
+        retentionHeld: Number(r.retentionHeld ?? 0),
+        overdue: r.type === 'invoice' && OPEN_INVOICE.includes(r.status) && !!r.dueDate && r.dueDate < now
+          && balance({ total_ttc: r.totalTtc, paid_amount: r.paidAmount, credited_amount: r.creditedAmount, refunded_amount: r.refundedAmount, retention_held: r.retentionHeld }).remaining > 0,
       }));
     });
   }
@@ -225,6 +236,7 @@ export class SalesService {
       totalHt: Number(d.total_ht), totalVat: Number(d.total_vat), totalTtc: Number(d.total_ttc), paidAmount: Number(d.paid_amount), creditedAmount: Number(d.credited_amount), refundedAmount: Number(d.refunded_amount),
       refunds: refunds.map((r) => ({ ...r, amount: Number(r.amount) })),
       ...(d.type === 'invoice' ? balance(d) : { remaining: 0, refundDue: 0 }), sourceInvoiceId: d.source_invoice_id, vatBreakdown, reminders,
+      retention: retentionView(d), advanceRecovery: Number(d.advance_recovery ?? 0),
       related: related.map((r) => ({ ...r, totalTtc: Number(r.totalTtc) })),
       lines: lines.map((l) => ({ id: l.id, productId: l.product_id, description: l.description, quantity: Number(l.quantity), unit: l.unit, unitFactor: Number(l.unit_factor),
         unitPrice: Number(l.unit_price), discountPct: Number(l.discount_pct), discountAmount: Number(l.discount_amount), vatRate: Number(l.vat_rate), totalHt: Number(l.total_ht), totalVat: Number(l.total_vat),
@@ -276,14 +288,14 @@ export class SalesService {
    * Commercial : celui attitré du client (fonctionnalité « Commissions »), s'il est actif.
    */
   async draftFromContract(trx: TenantTrx, t: TenantInfo, c: { contractId?: string | null; projectId?: string | null; contactId: string; siteId: string | null; issueDate: string;
-    periodStart?: string | null; periodEnd?: string | null; notes: string | null; lines: LineInput[]; createdBy: string | null }) {
+    periodStart?: string | null; periodEnd?: string | null; notes: string | null; lines: LineInput[]; createdBy: string | null; retentionPct?: number | null; advanceRecovery?: number }) {
     const contact = await this.customer(trx, c.contactId);
     const salesperson = t.features.has(COMMISSIONS) && contact.salesperson_id
       ? (await trx.selectFrom('commission_plan').select('employee_id').where('employee_id', '=', contact.salesperson_id).where('active', '=', true).executeTakeFirst())?.employee_id ?? null : null;
     const d = await trx.insertInto('sales_document').values({
       company_id: t.companyId, type: 'invoice', contact_id: c.contactId, issue_date: c.issueDate, due_date: null, valid_until: null, notes: c.notes, number: null,
       source_quote_id: null, validated_by: null, created_by: c.createdBy, salesperson_id: salesperson, contract_id: c.contractId ?? null, period_start: c.periodStart ?? null, period_end: c.periodEnd ?? null,
-      project_id: c.projectId ?? null,
+      project_id: c.projectId ?? null, retention_pct: c.retentionPct ?? null, advance_recovery: c.advanceRecovery ?? 0,
       ...(c.siteId ? { site_id: c.siteId } : {}),
     }).returning('id').executeTakeFirstOrThrow();
     const totals = await this.writeLines(trx, t, d.id, c.lines, c.contactId);
@@ -369,6 +381,8 @@ export class SalesService {
         : d.type === 'quote' ? { valid_until: d.valid_until && d.valid_until >= issue ? d.valid_until : addDays(issue, QUOTE_VALIDITY_DAYS) } : {};
       await trx.updateTable('sales_document').set({
         status: d.type === 'quote' ? 'sent' : d.type === 'order' ? 'confirmed' : 'issued', number, issue_date: issue, customer: JSON.stringify(customer), validated_at: new Date(), validated_by: t.ctx.userId, ...dates,
+        // Retenue de garantie : son montant est figé à l'émission, sur le TTC définitif.
+        ...(d.type === 'invoice' && d.retention_pct ? { retention_amount: retentionOf(d) } : {}),
       }).where('id', '=', id).execute();
       await this.stock.applySalesDocument(trx, t, id);
       await this.accounting.postSalesDocument(trx, t, id);
@@ -390,10 +404,11 @@ export class SalesService {
       if (d.status !== 'issued' || Number(d.paid_amount) > 0) throw conflict(`La facture ${d.number} a déjà reçu un encaissement ou un avoir : elle ne peut plus être remise en brouillon. Corrigez-la par un avoir.`, 'invoice_settled');
       const cn = await trx.selectFrom('sales_document').select('id').where('source_invoice_id', '=', id).executeTakeFirst();
       if (cn) throw conflict(`Un avoir est en préparation sur la facture ${d.number} : supprimez-le d'abord.`, 'credit_note_pending');
+      if (d.retention_released_at) throw conflict(`La retenue de garantie de la facture ${d.number} est libérée : corrigez-la par un avoir.`, 'retention_released');
       const reason = `facture ${d.number} remise en brouillon`;
       await this.stock.revertSource(trx, t, id, `Annulation de la vente ${d.number}`);
       await this.accounting.reverseSource(trx, t, 'sales_document', id, reason);
-      await trx.updateTable('sales_document').set({ status: 'draft', validated_at: null, validated_by: null }).where('id', '=', id).execute();
+      await trx.updateTable('sales_document').set({ status: 'draft', validated_at: null, validated_by: null, retention_amount: 0 }).where('id', '=', id).execute();
       await this.audit.tenant(trx, t.ctx, { action: 'invoice.reset_to_draft', entityType: 'sales_document', entityId: id, data: { number: d.number, totalTtc: Number(d.total_ttc) } });
     });
     return this.get(t, id);
@@ -648,7 +663,7 @@ export class SalesService {
       return {
         company, type: v.type, number: v.number, status: v.status, issueDate: v.issueDate, dueDate: v.dueDate, validUntil: v.validUntil, deliveryDate: v.deliveryDate, customerRef: v.customerRef, customer: v.customer, notes: v.notes,
         lines: v.lines, vatBreakdown: v.vatBreakdown, totalHt: v.totalHt, totalVat: v.totalVat, totalTtc: v.totalTtc, paidAmount: v.paidAmount,
-        creditedAmount: v.creditedAmount, remaining: v.remaining, lastPaidOn: v.lastPaidOn, fx: v.fx,
+        creditedAmount: v.creditedAmount, remaining: v.remaining, lastPaidOn: v.lastPaidOn, fx: v.fx, retention: v.retention,
         payments: v.payments.map((p) => ({ paidOn: p.paidOn, amount: p.amount, fx: p.fx ? { amount: p.fx.amount } : null })),
         quote: await this.quoteDecision(tt, await this.doc(tt, share.document_id)),
       };
@@ -726,12 +741,13 @@ export class SalesService {
     return this.db.tenant(t.ctx, async (trx) => {
       const now = today();
       const rows = await trx.selectFrom('sales_document as d').innerJoin('contact as c', (j) => j.onRef('c.id', '=', 'd.contact_id').onRef('c.company_id', '=', 'd.company_id'))
-        .select((eb) => ['d.id', 'd.number', 'd.issue_date', 'd.due_date', 'd.total_ttc', 'd.paid_amount', 'd.credited_amount', 'd.refunded_amount', 'c.id as contactId', 'c.code as contactCode', 'c.name as contactName', 'c.phone', 'c.email',
+        .select((eb) => ['d.id', 'd.number', 'd.issue_date', 'd.due_date', 'd.total_ttc', 'd.paid_amount', 'd.credited_amount', 'd.refunded_amount', 'd.retention_held', 'c.id as contactId', 'c.code as contactCode', 'c.name as contactName', 'c.phone', 'c.email',
           eb.selectFrom('sales_reminder as r').whereRef('r.document_id', '=', 'd.id').select(eb.fn.countAll<string>().as('n')).as('reminderCount'),
           eb.selectFrom('sales_reminder as r').whereRef('r.document_id', '=', 'd.id').select((e) => e.fn.max('r.created_at').as('m')).as('lastReminderAt'),
           eb.selectFrom('sales_reminder as r').whereRef('r.document_id', '=', 'd.id').where('r.promised_on', 'is not', null).orderBy('r.created_at', 'desc').limit(1).select('r.promised_on').as('promisedOn')])
         .where('d.type', '=', 'invoice').where('d.status', 'in', OPEN_INVOICE).$call((q) => inScope(q, t, 'd.site_id')).orderBy('d.due_date').execute();
-      const invoices = rows.map((r) => {
+      // Une facture dont il ne reste que la retenue de garantie non libérée n'est pas à relancer.
+      const invoices = rows.filter((r) => balance(r).remaining > 0).map((r) => {
         const daysLate = r.due_date ? Math.floor((Date.parse(now) - Date.parse(r.due_date)) / 86400_000) : 0;
         return {
           id: r.id, number: r.number, issueDate: r.issue_date, dueDate: r.due_date, daysLate, remaining: balance(r).remaining,

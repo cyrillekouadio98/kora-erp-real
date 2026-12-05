@@ -1525,3 +1525,5 @@ table.analytic th:last-child, table.analytic td:last-child { background: var(--s
 .time-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 .time-form .field { flex: 1; min-width: 150px; }
 .time-day td { background: var(--accent-soft); }
+.project-guarantees { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 14px; margin: 0; }
+.project-guarantees legend { padding: 0 6px; font-weight: 600; font-size: 14px; }

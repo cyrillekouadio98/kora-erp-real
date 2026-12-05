@@ -172,12 +172,13 @@ export class DashboardService {
   async alerts(trx: TenantTrx, t: TenantInfo, can: (perm: string, module?: string) => boolean): Promise<Alert[]> {
     const now = today();
     const out: Alert[] = [];
-    const sumDue = (rows: { total_ttc: string; paid_amount: string; credited_amount?: string }[]) =>
-      round(rows.reduce((s, r) => s + Number(r.total_ttc) - Number(r.paid_amount) - Number(r.credited_amount ?? 0), 0));
+    const sumDue = (rows: { total_ttc: string; paid_amount: string; credited_amount?: string; retention_held?: string }[]) =>
+      round(rows.reduce((s, r) => s + Number(r.total_ttc) - Number(r.paid_amount) - Number(r.credited_amount ?? 0) - Number(r.retention_held ?? 0), 0));
 
     if (can('sales.read', 'sales')) {
-      const late = await trx.selectFrom('sales_document').select(['total_ttc', 'paid_amount', 'credited_amount'])
-        .where('type', '=', 'invoice').where('status', 'in', ['issued', 'partially_paid']).where('due_date', '<', now).$call((q) => inScope(q, t, 'site_id')).execute();
+      const late = await trx.selectFrom('sales_document').select(['total_ttc', 'paid_amount', 'credited_amount', 'retention_held'])
+        .where('type', '=', 'invoice').where('status', 'in', ['issued', 'partially_paid']).where('due_date', '<', now)
+        .where(sql`total_ttc - paid_amount - credited_amount - retention_held`, '>', 0).$call((q) => inScope(q, t, 'site_id')).execute();
       if (late.length) out.push({ kind: 'overdue_invoices', severity: 'critical', label: 'Factures clients en retard', count: late.length, amount: sumDue(late), href: '/app/ventes/relances' });
       const drafts = await trx.selectFrom('sales_document').select('id').where('status', '=', 'draft').where('created_at', '<', new Date(Date.now() - 7 * 86400_000)).$call((q) => inScope(q, t, 'site_id')).execute();
       const orders = await trx.selectFrom('sales_document').select('total_ttc').where('type', '=', 'order').where('status', '=', 'confirmed').$call((q) => inScope(q, t, 'site_id')).execute();

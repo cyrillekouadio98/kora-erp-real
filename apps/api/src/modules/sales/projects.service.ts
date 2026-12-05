@@ -7,6 +7,7 @@ import type { TenantInfo } from '../../common/request-context';
 import { assertSiteAccess, inScope, workingSite } from '../../common/sites';
 import { DatabaseService, TenantTrx } from '../../db/database.service';
 import type { ProjectTable } from '../../db/schema';
+import { AccountingService } from '../accounting/accounting.service';
 import { AuditService } from '../audit/audit.service';
 import { MONTHLY_HOURS } from '../payroll/payroll.calc';
 import { SalesService } from './sales.service';
@@ -18,12 +19,16 @@ export type AttachKind = 'invoice' | 'purchase' | 'stock' | 'expense';
 const today = () => new Date().toISOString().slice(0, 10);
 const fr = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 const r2 = (n: number) => Math.round(n * 100) / 100;
+/** Un an après une date (29 février → 28 février). */
+const addYear = (d: string) => { const y = Number(d.slice(0, 4)) + 1; const md = d.slice(5) === '02-29' ? '02-28' : d.slice(5); return `${y}-${md}`; };
 const money = (n: number) => `${Math.round(n).toLocaleString('fr-FR').replace(/ | /g, ' ')} FCFA`;
 const name = (e: { first_name: string; last_name: string }) => `${e.first_name} ${e.last_name}`;
 
 export interface ProjectInput {
   contactId: string; title: string; billingMode: 'fixed' | 'time'; fixedAmount?: number | null; hourlyRate?: number | null; vatRate: number;
   budgetHours?: number | null; startDate: string; endDate?: string | null; notes?: string | null;
+  /** Retenue de garantie (% du TTC de chaque facture) et avance de démarrage (% du forfait, remboursée au prorata). */
+  retentionPct?: number | null; advancePct?: number | null; receptionDate?: string | null; retentionReleaseDate?: string | null;
 }
 export interface TimeInput { projectId: string; employeeId?: string | null; date: string; hours: number; note?: string | null; billable?: boolean }
 
@@ -38,7 +43,7 @@ export type RateSource = 'set' | 'payslip' | 'salary' | 'none';
  */
 @Injectable()
 export class ProjectsService {
-  constructor(private readonly db: DatabaseService, private readonly audit: AuditService, private readonly sales: SalesService) {}
+  constructor(private readonly db: DatabaseService, private readonly audit: AuditService, private readonly sales: SalesService, private readonly accounting: AccountingService) {}
 
   /** Voit les coûts (taux horaires, achats, marge) : qui valide les ventes. */
   static seesCosts(t: TenantInfo) { return t.permissions.has('sales.validate'); }
@@ -173,7 +178,7 @@ export class ProjectsService {
     const f = (await this.figures(trx, [p])).get(p.id)!;
     const milestones = await trx.selectFrom('project_milestone as m').leftJoin('sales_document as d', (j) => j.onRef('d.id', '=', 'm.invoice_id').onRef('d.company_id', '=', 'm.company_id'))
       .select(['m.id', 'm.label', 'm.pct', 'm.invoice_id', 'd.number', 'd.status']).where('m.project_id', '=', id).orderBy('m.position').execute();
-    const invoices = await trx.selectFrom('sales_document').select(['id', 'number', 'status', 'issue_date', 'total_ht', 'total_ttc', 'paid_amount'])
+    const invoices = await trx.selectFrom('sales_document').select(['id', 'number', 'status', 'issue_date', 'total_ht', 'total_ttc', 'paid_amount', 'retention_pct', 'retention_amount', 'retention_held', 'advance_recovery'])
       .where('project_id', '=', id).where('type', '=', 'invoice').orderBy('issue_date', 'desc').orderBy('created_at', 'desc').execute();
     const entries = await trx.selectFrom('project_time_entry as e').innerJoin('employee as m', (j) => j.onRef('m.id', '=', 'e.employee_id').onRef('m.company_id', '=', 'e.company_id'))
       .leftJoin('sales_document as d', (j) => j.onRef('d.id', '=', 'e.invoice_id').onRef('d.company_id', '=', 'e.company_id'))
@@ -202,7 +207,20 @@ export class ProjectsService {
       revenue: f.revenue, toInvoice: this.toInvoice(p, f), amount, invoicedPct: f.invoicedPct,
       milestones: milestones.map((m) => ({ id: m.id, label: m.label, pct: Number(m.pct), amount: Math.round(Number(p.fixed_amount ?? 0) * Number(m.pct) / 100),
         invoice: m.invoice_id ? { id: m.invoice_id, number: m.number, status: m.status } : null })),
-      invoices: invoices.map((i) => ({ id: i.id, number: i.number, status: i.status, issueDate: i.issue_date, totalHt: Number(i.total_ht), totalTtc: Number(i.total_ttc), paidAmount: Number(i.paid_amount) })),
+      invoices: invoices.map((i) => ({ id: i.id, number: i.number, status: i.status, issueDate: i.issue_date, totalHt: Number(i.total_ht), totalTtc: Number(i.total_ttc), paidAmount: Number(i.paid_amount),
+        retention: i.status === 'draft' ? Math.round(Number(i.total_ttc) * Number(i.retention_pct ?? 0) / 100) : Number(i.retention_amount ?? 0), retentionHeld: Number(i.retention_held ?? 0),
+        advanceRecovery: Number(i.advance_recovery ?? 0), isAdvance: i.id === p.advance_invoice_id })),
+      retention: p.retention_pct ? {
+        pct: Number(p.retention_pct), receptionDate: p.reception_date, releaseDate: p.retention_release_date, releasedAt: p.retention_released_at,
+        retained: invoices.filter((i) => i.status !== 'draft').reduce((s, i) => s + Number(i.retention_amount ?? 0), 0),
+        held: invoices.reduce((s, i) => s + Number(i.retention_held ?? 0), 0),
+        due: !p.retention_released_at && !!p.retention_release_date && p.retention_release_date <= today(),
+      } : null,
+      advance: p.advance_pct ? {
+        pct: Number(p.advance_pct), amount: Math.round(Number(p.fixed_amount ?? 0) * Number(p.advance_pct) / 100),
+        invoice: p.advance_invoice_id ? invoices.filter((i) => i.id === p.advance_invoice_id).map((i) => ({ id: i.id, number: i.number, status: i.status }))[0] ?? null : null,
+        ...(await this.advance(trx, p).then((a) => (a ? { recovered: a.recovered, remaining: a.remaining } : { recovered: 0, remaining: 0 }))),
+      } : null,
       team: team.map((m) => {
         const r = rates.get(m.employee_id);
         return { employeeId: m.employee_id, name: name(m), hours: r2(Number(m.hours)), ...(costs ? { rate: r?.rate ?? 0, rateSource: r?.source ?? 'none', cost: Math.round(Number(m.hours) * (r?.rate ?? 0)) } : {}) };
@@ -239,7 +257,7 @@ export class ProjectsService {
       const p = await trx.insertInto('project').values({
         company_id: t.companyId, number, contact_id: input.contactId, site_id: workingSite(t) ?? contact.site_id ?? null, title: input.title, billing_mode: input.billingMode,
         ...this.billing(input), vat_rate: input.vatRate, budget_hours: input.budgetHours ?? null, start_date: input.startDate, end_date: input.endDate ?? null,
-        notes: input.notes ?? null, created_by: t.ctx.userId,
+        notes: input.notes ?? null, created_by: t.ctx.userId, ...this.guarantees(input, input.billingMode),
       }).returning('id').executeTakeFirstOrThrow();
       if (input.billingMode === 'fixed' && input.milestones?.length) await this.writeMilestones(trx, t, p.id, input.milestones);
       await this.audit.tenant(trx, t.ctx, { action: 'project.created', entityType: 'project', entityId: p.id, data: { number, title: input.title, billingMode: input.billingMode } });
@@ -272,6 +290,11 @@ export class ProjectsService {
       if (input.startDate !== undefined) patch.start_date = input.startDate;
       if (input.endDate !== undefined) patch.end_date = input.endDate;
       if (input.notes !== undefined) patch.notes = input.notes;
+      if (input.advancePct !== undefined && p.advance_invoice_id && input.advancePct !== (p.advance_pct === null ? null : Number(p.advance_pct))) {
+        throw conflict("L'avance de démarrage est déjà facturée : son taux ne change plus.", 'advance_invoiced');
+      }
+      if (input.retentionPct !== undefined && p.retention_released_at) throw conflict('La retenue de garantie de ce projet est déjà libérée.', 'retention_released');
+      Object.assign(patch, this.guarantees(input, (input.billingMode ?? p.billing_mode), p));
       await trx.updateTable('project').set(patch).where('id', '=', id).execute();
       if ((input.billingMode ?? p.billing_mode) === 'time') await trx.deleteFrom('project_milestone').where('project_id', '=', id).where('invoice_id', 'is', null).execute();
       await this.audit.tenant(trx, t.ctx, { action: 'project.updated', entityType: 'project', entityId: id, data: { number: p.number, fields: Object.keys(input) } });
@@ -328,6 +351,76 @@ export class ProjectsService {
     return this.get(t, id);
   }
 
+  /** Colonnes retenue / avance / réception d'un projet ; la libération est prévue un an après la réception, sauf date choisie. */
+  private guarantees(input: Partial<ProjectInput>, mode: 'fixed' | 'time', current?: Project) {
+    const out: Record<string, unknown> = {};
+    if (input.retentionPct !== undefined) out.retention_pct = input.retentionPct;
+    if (input.advancePct !== undefined) {
+      if (input.advancePct && mode !== 'fixed') throw badRequest("L'avance de démarrage concerne les projets au forfait.", undefined, 'advance_fixed_only');
+      out.advance_pct = input.advancePct;
+    } else if (mode !== 'fixed' && current?.advance_pct && !current.advance_invoice_id) out.advance_pct = null;
+    if (input.receptionDate !== undefined) out.reception_date = input.receptionDate;
+    if (input.retentionReleaseDate !== undefined) out.retention_release_date = input.retentionReleaseDate;
+    else if (input.receptionDate && !current?.retention_release_date) out.retention_release_date = addYear(input.receptionDate);
+    const reception = (out.reception_date ?? current?.reception_date ?? null) as string | null;
+    const release = (out.retention_release_date ?? current?.retention_release_date ?? null) as string | null;
+    if (reception && release && release < reception) throw badRequest('La libération de la retenue précède la réception des travaux.', undefined, 'bad_release_date');
+    return out;
+  }
+
+  /** Avance de démarrage : montant HT, montant déjà remboursé par les situations (HT). */
+  private async advance(trx: TenantTrx, p: Project) {
+    if (!p.advance_pct || !p.advance_invoice_id) return null;
+    const amount = Math.round(Number(p.fixed_amount) * Number(p.advance_pct) / 100);
+    const r = await trx.selectFrom('sales_document').select((eb) => eb.fn.sum<string>('advance_recovery').as('s'))
+      .where('project_id', '=', p.id).where('type', '=', 'invoice').executeTakeFirst();
+    const recovered = Math.round(Number(r?.s ?? 0));
+    return { amount, recovered, remaining: Math.max(0, amount - recovered) };
+  }
+
+  /** Prépare en brouillon la facture de l'avance de démarrage (avant la première situation). */
+  async invoiceAdvance(t: TenantInfo, id: string) {
+    const invoice = await this.db.tenant(t.ctx, async (trx) => {
+      const p = await this.row(trx, t, id, true);
+      if (p.billing_mode !== 'fixed' || !p.advance_pct) throw conflict("Indiquez d'abord le taux de l'avance de démarrage dans le projet.", 'no_advance');
+      if (p.advance_invoice_id) throw conflict("L'avance de démarrage est déjà facturée.", 'advance_invoiced');
+      const billed = await trx.selectFrom('project_milestone').select('id').where('project_id', '=', id).where('invoice_id', 'is not', null).executeTakeFirst();
+      if (billed) throw conflict("Des situations sont déjà facturées : l'avance de démarrage se facture avant la première.", 'milestones_invoiced');
+      const pct = Number(p.advance_pct);
+      const d = await this.sales.draftFromContract(trx, t, {
+        projectId: p.id, contactId: p.contact_id, siteId: p.site_id, issueDate: today(), createdBy: t.ctx.userId,
+        notes: `${p.title} (projet ${p.number}) — avance de démarrage de ${pct.toLocaleString('fr-FR')} % du forfait de ${money(Number(p.fixed_amount))} HT, remboursée au prorata sur chaque situation.`,
+        lines: [{ description: `${p.title} — avance de démarrage (${pct.toLocaleString('fr-FR')} % du marché)`, quantity: 1, unitPrice: Math.round(Number(p.fixed_amount) * pct / 100), vatRate: Number(p.vat_rate) }],
+      });
+      await trx.updateTable('project').set({ advance_invoice_id: d.id }).where('id', '=', id).execute();
+      return d;
+    });
+    return { invoiceId: invoice.id, totalTtc: invoice.totalTtc };
+  }
+
+  /** Libère la retenue de garantie des factures émises : elle devient exigible (écriture 411000 / 411700). */
+  async releaseRetention(t: TenantInfo, id: string) {
+    const released = await this.db.tenant(t.ctx, async (trx) => {
+      const p = await this.row(trx, t, id, true);
+      if (!p.retention_pct) throw conflict("Ce projet n'a pas de retenue de garantie.", 'no_retention');
+      if (p.retention_released_at) throw conflict('La retenue de garantie est déjà libérée.', 'retention_released');
+      const drafts = await trx.selectFrom('sales_document').select('id').where('project_id', '=', id).where('status', '=', 'draft').where('retention_pct', 'is not', null).executeTakeFirst();
+      if (drafts) throw conflict('Une facture du projet avec retenue est encore en brouillon : émettez-la ou supprimez-la avant la libération.', 'draft_with_retention');
+      const docs = await trx.selectFrom('sales_document').select(['id', 'number', 'contact_id', 'retention_amount']).where('project_id', '=', id)
+        .where('type', '=', 'invoice').where('status', '<>', 'draft').where('retention_released_at', 'is', null).where('retention_amount', '>', '0').forUpdate().execute();
+      const now = new Date();
+      for (const d of docs) {
+        await trx.updateTable('sales_document').set({ retention_released_at: now }).where('id', '=', d.id).execute();
+        await this.accounting.postRetentionRelease(trx, t, d, today());
+      }
+      await trx.updateTable('project').set({ retention_released_at: now }).where('id', '=', id).execute();
+      const total = docs.reduce((s, d) => s + Number(d.retention_amount), 0);
+      await this.audit.tenant(trx, t.ctx, { action: 'project.retention_released', entityType: 'project', entityId: id, data: { number: p.number, invoices: docs.map((d) => d.number), amount: total } });
+      return total;
+    });
+    return { released, project: await this.get(t, id) };
+  }
+
   /** Prépare en brouillon la facture d'un jalon : son pourcentage du forfait. */
   async invoiceMilestone(t: TenantInfo, id: string, milestoneId: string) {
     if (!isUuid(milestoneId)) throw notFound('Jalon');
@@ -337,11 +430,25 @@ export class ProjectsService {
       if (!m) throw notFound('Jalon');
       if (m.invoice_id) throw conflict('Ce jalon est déjà facturé.', 'milestone_invoiced');
       const pct = Number(m.pct);
-      const amount = r2(Number(p.fixed_amount) * pct / 100);
+      const amount = Math.round(Number(p.fixed_amount) * pct / 100);
+      // Avance de démarrage : chaque situation en rembourse le même pourcentage ; la dernière solde le reste.
+      const adv = await this.advance(trx, p);
+      let recovery = 0;
+      if (adv && adv.remaining > 0) {
+        const left = await trx.selectFrom('project_milestone').select(['id', 'pct']).where('project_id', '=', id).where('invoice_id', 'is', null).execute();
+        const planned = (await trx.selectFrom('project_milestone').select((eb) => eb.fn.sum<string>('pct').as('s')).where('project_id', '=', id).executeTakeFirst())?.s;
+        const last = left.length === 1 && Number(planned ?? 0) >= 99.999;
+        recovery = last ? adv.remaining : Math.min(adv.remaining, Math.round(amount * Number(p.advance_pct) / 100));
+      }
+      const retention = p.retention_pct && !p.retention_released_at ? Number(p.retention_pct) : null;
+      const lead = `${p.title} — ${m.label} (${pct.toLocaleString('fr-FR')} %)`;
       const d = await this.sales.draftFromContract(trx, t, {
-        projectId: p.id, contactId: p.contact_id, siteId: p.site_id, issueDate: today(), createdBy: t.ctx.userId,
-        notes: `${p.title} (projet ${p.number}) — ${m.label} : ${pct.toLocaleString('fr-FR')} % du forfait de ${money(Number(p.fixed_amount))} HT.`,
-        lines: [{ description: `${p.title} — ${m.label} (${pct.toLocaleString('fr-FR')} %)`, quantity: 1, unitPrice: amount, vatRate: Number(p.vat_rate) }],
+        projectId: p.id, contactId: p.contact_id, siteId: p.site_id, issueDate: today(), createdBy: t.ctx.userId, retentionPct: retention, advanceRecovery: recovery,
+        notes: [`${p.title} (projet ${p.number}) — ${m.label} : ${pct.toLocaleString('fr-FR')} % du forfait de ${money(Number(p.fixed_amount))} HT, soit ${money(amount)} HT.`,
+          recovery ? `Remboursement de l'avance de démarrage déduit : ${money(recovery)} HT.` : '',
+          retention ? `Retenue de garantie de ${retention.toLocaleString('fr-FR')} % du TTC, libérée après la réception des travaux.` : ''].filter(Boolean).join('\n'),
+        lines: [{ description: recovery ? `${lead} : ${money(amount)} HT, moins le remboursement de l'avance de démarrage (${money(recovery)} HT)` : lead,
+          quantity: 1, unitPrice: amount - recovery, vatRate: Number(p.vat_rate) }],
       });
       await trx.updateTable('project_milestone').set({ invoice_id: d.id }).where('id', '=', m.id).execute();
       return d;
@@ -364,6 +471,7 @@ export class ProjectsService {
       const first = entries[0].date, last = entries[entries.length - 1].date;
       const d = await this.sales.draftFromContract(trx, t, {
         projectId: p.id, contactId: p.contact_id, siteId: p.site_id, issueDate: today(), createdBy: t.ctx.userId, periodStart: first, periodEnd: last,
+        retentionPct: p.retention_pct && !p.retention_released_at ? Number(p.retention_pct) : null,
         notes: `${p.title} (projet ${p.number}) — temps passé du ${fr(first)} au ${fr(last)}, au taux de ${money(Number(p.hourly_rate))} HT de l'heure.`,
         lines: [...groups.values()].map((g) => ({
           description: `${p.title} — ${name(g[0])} : ${g.length} intervention${g.length > 1 ? 's' : ''} du ${fr(g[0].date)} au ${fr(g[g.length - 1].date)}`,
