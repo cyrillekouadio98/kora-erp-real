@@ -18,6 +18,31 @@ function relation(doc: any, r: any) {
   return 'Avoir sur la facture';
 }
 
+/** Commercial d'une pièce validée (fonctionnalité « Commissions ») : affiché, et modifiable par un valideur des ventes. */
+function Salesperson({ doc, onChange }: { doc: any; onChange: () => void }) {
+  const { has, can } = useSession();
+  const [people, setPeople] = useState<{ id: string; name: string }[] | null>(null);
+  const [value, setValue] = useState<string>(doc.salespersonId ?? '');
+  const { busy, error, run } = useAction();
+  if (!has('commissions') || doc.type === 'credit_note') return null;
+  const save = () => run(async () => {
+    await api(`/company/commissions/documents/${doc.id}/salesperson`, { method: 'PUT', body: { salespersonId: value || null } });
+    setPeople(null); onChange();
+  });
+  return (
+    <div className="salesperson-line no-print small">
+      <span className="muted">Commercial :</span>{' '}
+      {people === null
+        ? <><b>{doc.salespersonName ?? 'aucun'}</b>{can('sales.validate') && <> <button className="btn sm" onClick={() => api<any[]>('/company/commissions/salespeople').then(setPeople, () => setPeople([]))}>Changer</button></>}</>
+        : <><select className="input" value={value} onChange={(e) => setValue(e.target.value)}>
+            <option value="">— Aucun —</option>
+            {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select> <button className="btn sm primary" disabled={busy} onClick={save}>Enregistrer</button> <button className="btn sm" onClick={() => setPeople(null)}>Annuler</button></>}
+      {error && <Alert>{error}</Alert>}
+    </div>
+  );
+}
+
 /** Suivi commercial : devis → bon de commande → facture, chaque étape cliquable avec son statut. */
 function Chain({ doc }: { doc: any }) {
   const steps = [doc, ...(doc.related ?? [])].filter((d) => CHAIN_ORDER.includes(d.type) && d.status !== 'cancelled')
@@ -122,6 +147,7 @@ export default function SalesDocumentPage() {
       {dirty && <Alert kind="warn">Modifications non enregistrées : enregistrez le brouillon avant de le valider.</Alert>}
       {doc.status === 'draft' && doc.number && <Alert kind="info">Facture remise en brouillon : corrigez-la puis émettez-la de nouveau. Elle garde son numéro <b>{doc.number}</b>.</Alert>}
       <Chain doc={doc} />
+      {doc.status !== 'draft' && <Salesperson key={doc.salespersonId ?? 'none'} doc={doc} onChange={load} />}
       {doc.related?.filter((r: any) => r.type === 'credit_note' || isCredit).map((r: any) => <Alert key={r.id} kind="info">{relation(doc, r)} <Link href={`/app/ventes/${r.id}`}>{r.number ?? 'brouillon'}</Link>{r.status === 'draft' ? ' (brouillon à émettre)' : ''}.</Alert>)}
       {doc.refundDue > 0 && <Alert kind="warn">Le client a payé <b>{money(doc.refundDue)}</b> de plus que ce qu'il doit après avoir : ce trop-perçu est à lui rembourser.
         {writable && can('cash.create') && <> <button className="btn sm" onClick={() => setRefund({ amount: doc.refundDue, method: bank ? 'bank_transfer' : 'cash', accountId: '', paidOn: new Date().toISOString().slice(0, 10), reference: '' })}>Rembourser le client</button></>}</Alert>}

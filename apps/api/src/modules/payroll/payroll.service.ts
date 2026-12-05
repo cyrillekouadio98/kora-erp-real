@@ -350,11 +350,16 @@ export class PayrollService {
   }
 
   // ------------------------------------------------------------------ évaluations : primes et augmentations
-  /** Primes d'évaluation approuvées à verser avec la paie du mois, par employé. */
+  /** Primes d'évaluation et commissions approuvées à verser avec la paie du mois, par employé. */
   private async evaluationBonuses(trx: TenantTrx, period: string) {
     const rows = await trx.selectFrom('evaluation').select('employee_id').select((eb) => eb.fn.sum<string>('bonus_amount').as('total'))
       .where('status', '=', 'approved').where('bonus_period', '=', period).groupBy('employee_id').execute();
-    return new Map(rows.map((r) => [r.employee_id, Number(r.total)]));
+    const out = new Map(rows.map((r) => [r.employee_id, Number(r.total)]));
+    // Commissions des commerciaux approuvées pour ce mois de paie : versées comme primes.
+    const commissions = await trx.selectFrom('commission_statement').select('employee_id').select((eb) => eb.fn.sum<string>('amount').as('total'))
+      .where('payroll_period', '=', period).groupBy('employee_id').execute();
+    for (const c of commissions) out.set(c.employee_id, Math.max(0, (out.get(c.employee_id) ?? 0) + Number(c.total)));
+    return out;
   }
 
   /** Bulletins en brouillon d'un employé à partir d'un mois : recalculés d'après sa fiche, avec leurs éléments variables. */

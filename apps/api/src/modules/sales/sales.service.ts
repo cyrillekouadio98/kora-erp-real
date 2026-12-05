@@ -7,6 +7,7 @@ import { isUuid } from '../../common/ids';
 import { nextNumber } from '../../common/numbering';
 import type { TenantInfo } from '../../common/request-context';
 import { DatabaseService, setTenantContext, TenantTrx } from '../../db/database.service';
+import { assertSalesperson, COMMISSIONS } from './commissions.service';
 import type { PaymentMethod, ReminderChannel, SalesDocStatus, SalesDocType } from '../../db/schema';
 import { AuditService } from '../audit/audit.service';
 import { resolveLineUnits } from './units';
@@ -21,7 +22,7 @@ import { TreasuryService } from '../treasury/treasury.service';
 export interface LineInput { productId?: string | null; description: string; quantity: number; unit?: string | null; unitPrice: number; discountPct?: number; discountAmount?: number; vatRate: number; unitId?: string | null }
 export interface DocInput {
   contactId: string; issueDate?: string; dueDate?: string | null; validUntil?: string | null; deliveryDate?: string | null; customerRef?: string | null;
-  notes?: string | null; restock?: boolean; warehouseId?: string | null; lines: LineInput[];
+  notes?: string | null; restock?: boolean; warehouseId?: string | null; salespersonId?: string | null; lines: LineInput[];
   /** Multi-devises : devise du document (XOF par défaut) et cours (francs CFA pour une unité). Les prix des lignes sont dans la devise. */
   currency?: string; fxRate?: number | null;
 }
@@ -212,7 +213,8 @@ export class SalesService {
       fx, id: d.id, type: d.type, status: d.status, number: d.number, issueDate: d.issue_date, dueDate: d.due_date, validUntil: d.valid_until,
       siteId: d.site_id, siteName: (await trx.selectFrom('site').select('name').where('id', '=', d.site_id).executeTakeFirst())?.name ?? null,
       currency: d.currency, notes: d.notes, restock: d.restock, validatedAt: d.validated_at, sourceQuoteId: d.source_quote_id, sourceOrderId: d.source_order_id,
-      deliveryDate: d.delivery_date, customerRef: d.customer_ref, warehouseId: d.warehouse_id,
+      deliveryDate: d.delivery_date, customerRef: d.customer_ref, warehouseId: d.warehouse_id, salespersonId: d.salesperson_id ?? null,
+      salespersonName: d.salesperson_id ? await trx.selectFrom('employee').select(['first_name', 'last_name']).where('id', '=', d.salesperson_id).executeTakeFirst().then((e) => e ? `${e.first_name} ${e.last_name}` : null) : null,
       customer: d.status === 'draft' ? contact : { ...contact, ...(d.customer as object) }, contact,
       totalHt: Number(d.total_ht), totalVat: Number(d.total_vat), totalTtc: Number(d.total_ttc), paidAmount: Number(d.paid_amount), creditedAmount: Number(d.credited_amount), refundedAmount: Number(d.refunded_amount),
       refunds: refunds.map((r) => ({ ...r, amount: Number(r.amount) })),
@@ -241,11 +243,17 @@ export class SalesService {
 
   async create(t: TenantInfo, type: SalesDocType, input: DocInput) {
     const id = await this.db.tenant(t.ctx, async (trx) => {
-      await this.customer(trx, input.contactId);
+      const contact = await this.customer(trx, input.contactId);
+      // Commercial : celui choisi, sinon le commercial attitré du client (fonctionnalité « Commissions »).
+      await assertSalesperson(trx, t, input.salespersonId);
+      const attitre = t.features.has(COMMISSIONS) && contact.salesperson_id
+        ? (await trx.selectFrom('commission_plan').select('employee_id').where('employee_id', '=', contact.salesperson_id).where('active', '=', true).executeTakeFirst())?.employee_id ?? null : null;
+      const salesperson = input.salespersonId !== undefined ? input.salespersonId : attitre;
       const fx = await resolveFx(trx, t, input, input.issueDate ?? today());
       const d = await trx.insertInto('sales_document').values({
         company_id: t.companyId, type, contact_id: input.contactId, issue_date: input.issueDate ?? today(), currency: fx.currency, fx_rate: fx.rate, due_date: type === 'invoice' ? input.dueDate ?? null : null,
         valid_until: type === 'quote' ? input.validUntil ?? null : null, notes: input.notes ?? null, number: null, source_quote_id: null, validated_by: null, created_by: t.ctx.userId,
+        salesperson_id: salesperson,
         ...(type === 'order' ? { delivery_date: input.deliveryDate ?? null, customer_ref: input.customerRef ?? null } : {}),
         ...(await this.placement(trx, t, input.warehouseId)),
       }).returning('id').executeTakeFirstOrThrow();
@@ -265,6 +273,10 @@ export class SalesService {
       if (input.contactId) await this.customer(trx, input.contactId);
       const patch: Record<string, unknown> = {};
       if (input.contactId) patch.contact_id = input.contactId;
+      if (input.salespersonId !== undefined && input.salespersonId !== d.salesperson_id) {
+        await assertSalesperson(trx, t, input.salespersonId, d.salesperson_id);
+        patch.salesperson_id = input.salespersonId;
+      }
       if (input.issueDate) patch.issue_date = input.issueDate;
       if (input.notes !== undefined) patch.notes = input.notes;
       if (d.type === 'invoice' && input.dueDate !== undefined) patch.due_date = input.dueDate;
@@ -396,7 +408,7 @@ export class SalesService {
     const doc = await trx.insertInto('sales_document').values({
       company_id: t.companyId, type, contact_id: src.contact_id, issue_date: today(), notes: src.notes, warehouse_id: src.warehouse_id, site_id: src.site_id, ...links,
       total_ht: src.total_ht, total_vat: src.total_vat, total_ttc: src.total_ttc, number: null, due_date: null, valid_until: null, validated_by: null, created_by: t.ctx.userId,
-      ...fxCopy(src),
+      ...fxCopy(src), salesperson_id: src.salesperson_id ?? null,
       ...(type === 'order' ? { delivery_date: null, customer_ref: null } : {}),
     }).returning('id').executeTakeFirstOrThrow();
     const lines = await trx.selectFrom('sales_document_line').selectAll().where('document_id', '=', src.id).orderBy('position').execute();

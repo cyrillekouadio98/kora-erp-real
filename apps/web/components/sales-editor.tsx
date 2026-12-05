@@ -54,6 +54,15 @@ export function SalesEditor({ type, doc, initial, onSaved, onDirtyChange, scope 
   const [contacts, setContacts] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [contactId, setContactId] = useState<string>(seed?.contact?.id ?? '');
+  // Commissions : commercial de la pièce, proposé d'après le commercial attitré du client.
+  const withSalesperson = scope === 'sales' && !isCredit && has('commissions');
+  const [salespeople, setSalespeople] = useState<{ id: string; name: string }[]>([]);
+  const [salespersonId, setSalespersonId] = useState<string>(seed?.salespersonId ?? '');
+  useEffect(() => { if (withSalesperson) api<any[]>('/company/commissions/salespeople').then(setSalespeople, () => {}); }, [withSalesperson]);
+  const pickContact = (id: string) => {
+    setContactId(id);
+    if (withSalesperson) setSalespersonId(contacts.find((c) => c.id === id)?.salespersonId ?? '');
+  };
   const [notes, setNotes] = useState<string>(seed?.notes ?? '');
   const [limitDate, setLimitDate] = useState<string>((limitKey && seed?.[limitKey]) ?? '');
   const [supplierRef, setSupplierRef] = useState<string>(seed?.supplierRef ?? '');
@@ -155,6 +164,7 @@ export function SalesEditor({ type, doc, initial, onSaved, onDirtyChange, scope 
       ...(isCredit ? { restock } : {}),
       ...(isSalesOrder ? { customerRef: customerRef || null } : {}),
       ...(showWarehouse ? { warehouseId: warehouseId || null } : {}),
+      ...(withSalesperson ? { salespersonId: salespersonId || null } : {}),
       ...(fxOn ? { currency, ...(isFx && !fixedRate ? { fxRate: Number(rate) || null } : {}) } : {}),
     };
     const saved = doc ? await api(`${cfg.base}/${doc.id}`, { method: 'PATCH', body }) : await api(cfg.base, { body: { ...body, type } });
@@ -175,13 +185,20 @@ export function SalesEditor({ type, doc, initial, onSaved, onDirtyChange, scope 
       <Alert>{error}</Alert>
       <div className="grid2">
         <label className="field">{Party}
-          <select className="input" required disabled={isCredit} value={contactId} onChange={(e) => setContactId(e.target.value)}>
+          <select className="input" required disabled={isCredit} value={contactId} onChange={(e) => pickContact(e.target.value)}>
             <option value="">— Choisir un {cfg.party} —</option>
             {contacts.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
           </select>
           {!contacts.length && <span className="small muted" style={{ fontWeight: 400 }}>Aucun {cfg.party} : <Link href="/app/contacts">créez-en un d'abord</Link>.</span>}
           {tariff && <span className="small muted" style={{ fontWeight: 400 }}>Liste de prix : <b>{tariff.name}</b>{tariff.discountPct ? ` (remise générale ${tariff.discountPct} %)` : ''}</span>}
         </label>
+        {withSalesperson && <label className="field">Commercial
+          <select className="input" value={salespersonId} onChange={(e) => setSalespersonId(e.target.value)}>
+            <option value="">— Aucun —</option>
+            {salespeople.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {salespersonId && !salespeople.some((p) => p.id === salespersonId) && <option value={salespersonId}>{seed?.salespersonName ?? 'Commercial inactif'}</option>}
+          </select>
+        </label>}
         {isSalesOrder && <Field label="Référence de commande du client (facultatif)" value={customerRef} onChange={(e) => setCustomerRef(e.target.value)} placeholder="Ex. son n° de bon de commande" />}
         {isPurchaseInvoice && <Field label="N° de la facture du fournisseur (obligatoire pour valider)" value={supplierRef} onChange={(e) => setSupplierRef(e.target.value)} placeholder="Ex. FV-2026/118" />}
         {isPurchaseInvoice && <Field label="Date de la facture du fournisseur" type="date" required max={today()} value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />}

@@ -58,6 +58,8 @@ const DocSchema = z.object({
   notes: z.string().trim().max(2000).transform((v) => v || null).nullable().optional(),
   warehouseId: z.string().uuid({ message: 'Entrepôt introuvable' }).nullable().optional(),
   restock: z.boolean().optional(),
+  /** Commercial de la pièce (fonctionnalité « Commissions ») ; à défaut, celui du client. */
+  salespersonId: z.string().uuid({ message: 'Commercial inconnu' }).nullable().optional(),
   ...FxFields,
   lines: z.array(LineSchema).min(1, { message: 'Ajoutez au moins une ligne' }).max(200),
 }).strict();

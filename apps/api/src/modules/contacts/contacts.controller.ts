@@ -13,6 +13,7 @@ import { nextNumber, peekNumber } from '../../common/numbering';
 import type { TenantInfo } from '../../common/request-context';
 import { parse } from '../../common/validation';
 import { DatabaseService, TenantTrx } from '../../db/database.service';
+import { assertSalesperson } from '../sales/commissions.service';
 import { AuditService } from '../audit/audit.service';
 import { toCsv } from '../exports/export.controller';
 
@@ -29,11 +30,13 @@ const ContactSchema = z.object({
   siteId: z.string().uuid({ message: 'Site inconnu' }).nullable().optional(),
   /** Liste de prix du client (fonctionnalité « Listes de prix ») ; null : prix des articles. */
   priceListId: z.string().uuid({ message: 'Liste de prix inconnue' }).nullable().optional(),
+  /** Commercial attitré du client (fonctionnalité « Commissions ») ; repris sur ses nouvelles pièces. */
+  salespersonId: z.string().uuid({ message: 'Commercial inconnu' }).nullable().optional(),
 }).strict();
 
 const COLUMNS = {
   kind: 'kind', legalType: 'legal_type', name: 'name', taxId: 'tax_id', rccm: 'rccm', email: 'email', phone: 'phone',
-  address: 'address', city: 'city', notes: 'notes', countryCode: 'country_code', paymentTermsDays: 'payment_terms_days', siteId: 'site_id', priceListId: 'price_list_id',
+  address: 'address', city: 'city', notes: 'notes', countryCode: 'country_code', paymentTermsDays: 'payment_terms_days', siteId: 'site_id', priceListId: 'price_list_id', salespersonId: 'salesperson_id',
 } as const;
 
 /** Préfixe de numérotation automatique selon le type de tiers. */
@@ -41,7 +44,7 @@ const PREFIX = { customer: 'CLI', supplier: 'FRS', both: 'TIE' } as const;
 
 const SELECT = [
   'id', 'code', 'kind', 'legal_type as legalType', 'name', 'tax_id as taxId', 'rccm', 'email', 'phone', 'address', 'city',
-  'country_code as countryCode', 'payment_terms_days as paymentTermsDays', 'notes', 'site_id as siteId', 'price_list_id as priceListId', 'archived_at as archivedAt', 'created_at as createdAt', 'updated_at as updatedAt',
+  'country_code as countryCode', 'payment_terms_days as paymentTermsDays', 'notes', 'site_id as siteId', 'price_list_id as priceListId', 'salesperson_id as salespersonId', 'archived_at as archivedAt', 'created_at as createdAt', 'updated_at as updatedAt',
 ] as const;
 
 const ListQuery = z.object({
@@ -238,6 +241,7 @@ export class ContactsController {
       }
       await this.assertSite(trx, t, input.siteId);
       await this.assertPriceList(trx, t, input.priceListId);
+      await assertSalesperson(trx, t, input.salespersonId);
       const code = await this.nextCode(trx, t, input.kind, input.siteId);
       const created = await trx.insertInto('contact').values({
         ...toColumns(input), code, company_id: t.companyId, created_by: t.ctx.userId,
@@ -258,9 +262,10 @@ export class ContactsController {
       if (before.archived_at) throw conflict('Ce contact est archivé : restaurez-le avant de le modifier.', 'contact_archived');
       const patch = toColumns(input);
       // Simple affectation à un site : pas d'exigence de fiche complète (anciens contacts incomplets).
-      if (Object.keys(input).some((k) => k !== 'siteId' && k !== 'priceListId')) assertComplete({ ...before, ...patch });
+      if (Object.keys(input).some((k) => !['siteId', 'priceListId', 'salespersonId'].includes(k))) assertComplete({ ...before, ...patch });
       if (input.siteId !== undefined) await this.assertSite(trx, t, input.siteId);
       await this.assertPriceList(trx, t, input.priceListId);
+      await assertSalesperson(trx, t, input.salespersonId, before.salesperson_id);
       // Nouveau type de tiers : nouveau code avec le bon préfixe (les pièces déjà émises gardent l'ancien).
       if (input.kind && input.kind !== before.kind) patch.code = await this.nextCode(trx, t, input.kind, input.siteId !== undefined ? input.siteId : before.site_id);
       if (!Object.keys(patch).length) return trx.selectFrom('contact').select(SELECT).where('id', '=', id).executeTakeFirstOrThrow();

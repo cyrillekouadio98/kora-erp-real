@@ -149,6 +149,11 @@ export const FEATURES: FeatureDef[] = [
     key: 'profitability', version: '1.6', label: 'Rentabilité par client et par article',
     description: "Marge réalisée sur une période (chiffre d'affaires HT moins coût des articles vendus au coût moyen du stock, ou prix d'achat à défaut) par client et par article, avec les plus et les moins rentables et les ventes à perte.",
   },
+  {
+    key: 'commissions', version: '1.6', label: 'Commissions des commerciaux',
+    description: "Chaque commercial (employé) a un taux de commission, avec des taux particuliers par catégorie d'articles ; il est attaché au client et repris sur ses devis, commandes et factures. La commission est due sur l'encaissé du mois (part HT), l'état mensuel est approuvé puis reporté dans les primes du bulletin de paie.",
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT commissions_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);
