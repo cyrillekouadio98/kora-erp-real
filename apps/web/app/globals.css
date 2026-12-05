@@ -1361,3 +1361,19 @@ table.analytic th:last-child, table.analytic td:last-child { background: var(--s
 .budget-source { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; display: grid; gap: 6px; }
 .budget-source label { display: flex; gap: 8px; align-items: center; font-size: 14px; }
 @media print { .budget-table tr.budget-months { display: none; } }
+
+/* Déclarations fiscales */
+.tax-returns { min-width: 0; display: grid; gap: 14px; }
+.tax-calendar td { padding: 4px 8px; vertical-align: middle; }
+.tax-calendar tr.selected td { background: var(--surface-2); }
+.tax-cell { display: flex; gap: 8px; align-items: center; width: 100%; border: 1px solid transparent; background: none; border-radius: 8px; padding: 5px 8px; cursor: pointer; text-align: left; color: inherit; font: inherit; }
+.tax-cell:hover:not(:disabled) { border-color: var(--line); background: var(--surface); }
+.tax-cell.active { border-color: var(--accent); background: var(--accent-soft); }
+.tax-cell:disabled { cursor: default; opacity: .7; }
+.tax-return { display: grid; gap: 12px; }
+.tax-form tr.head td { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--surface-2); }
+.tax-form tr.sub td { font-weight: 600; }
+.tax-form tfoot td { font-weight: 700; font-size: 15px; border-top: 2px solid var(--line); }
+.tax-form td.n, .tax-form th.n { white-space: nowrap; }
+.tax-actions { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+@media print { .tax-returns > .table-wrap { display: none; } }
