@@ -334,3 +334,75 @@ function invoiceImport(side: 'purchase' | 'sale'): ImportConfig<DocCtx> {
 }
 export const PURCHASES_IMPORT = invoiceImport('purchase');
 export const SALES_IMPORT = invoiceImport('sale');
+
+/* ---------- Balance d'ouverture ---------- */
+
+interface OpeningCtx { accounts: Set<string>; contact: ReturnType<typeof finder> }
+const thisYear = () => new Date().toISOString().slice(0, 4);
+
+/**
+ * Reprise d'une comptabilité tenue ailleurs : la balance au jour de démarrage devient une seule écriture d'à-nouveaux en brouillon.
+ * Le serveur crée les comptes manquants, regroupe les classes 6 à 8 en résultat et déduit les à-nouveaux déjà passés.
+ */
+export const OPENING_IMPORT: ImportConfig<OpeningCtx> = {
+  title: "Importer la balance d'ouverture", what: "balances d'ouverture", one: "balance d'ouverture", feminine: true,
+  intro: <><p>Le fichier est la <b>balance au jour de démarrage</b>, exportée de l'ancien logiciel ou fournie par le cabinet : une ligne par compte, ou par tiers pour les clients et fournisseurs. Colonnes : <b>Compte</b>, Intitulé, <b>Solde débiteur</b> et <b>Solde créditeur</b> (ou une seule colonne <b>Solde</b>, positive au débit), Tiers (code, nom ou NCC).</p>
+    <p>Kora en fait <b>une écriture d'à-nouveaux en brouillon</b> à la date choisie. Les comptes absents du plan sont créés avec leur intitulé (sous un compte SYSCOHADA existant). Les soldes déjà enregistrés à cette date, par exemple la caisse, la banque ou le stock initial, sont déduits : chaque compte aura exactement le solde du fichier. Une balance non clôturée peut contenir les classes 6 à 8 : elles deviennent le résultat (131 bénéfice, 139 perte).</p></>,
+  fields: [
+    { key: 'account', label: 'Compte', required: true, aliases: ['n compte', 'numero de compte', 'compte general', 'compte comptable', 'cpte', 'n de compte', 'numero'],
+      parse: (raw) => {
+        let s = String(raw).replace(/[\s.]/g, '');
+        if (/^\d{7,}$/.test(s) && /^0+$/.test(s.slice(6))) s = s.slice(0, 6);
+        if (!/^[1-9]\d{1,5}$/.test(s)) throw new Error(`Compte : numéro de 2 à 6 chiffres (« ${raw} »)`);
+        return s.padEnd(6, '0');
+      } },
+    { key: 'name', label: 'Intitulé', aliases: ['intitule du compte', 'libelle', 'libelle compte', 'nom du compte', 'designation', 'nom'] },
+    { key: 'debit', label: 'Solde débiteur', type: 'number', aliases: ['solde debit', 'solde debiteur', 'sd', 'debit', 'solde d'] },
+    { key: 'credit', label: 'Solde créditeur', type: 'number', aliases: ['solde credit', 'solde crediteur', 'sc', 'credit', 'solde c'] },
+    { key: 'balance', label: 'Solde (positif au débit)', type: 'number', aliases: ['solde', 'solde final', 'solde net', 'solde de cloture'] },
+    { key: 'contact', label: 'Tiers', aliases: ['compte tiers', 'tiers code', 'client fournisseur', 'nom tiers', 'auxiliaire', 'compte auxiliaire'] },
+  ],
+  load: async () => {
+    const [accounts, contacts] = await Promise.all([api<any[]>('/company/accounting/accounts'), api<any[]>('/company/contacts?archived=all')]);
+    return { accounts: new Set(accounts.map((a) => a.code)), contact: finder(contacts) };
+  },
+  settings: () => [{ key: 'date', label: "Date d'ouverture", type: 'date', default: `${thisYear()}-01-01`, options: [] }],
+  check: (r, ctx) => {
+    const net = round2((r.debit ?? 0) - (r.credit ?? 0) + (r.balance ?? 0));
+    if (!net) return { skip: 'Solde nul' };
+    if (r.account[0] === '9') return { error: 'Compte analytique (classe 9) : hors balance générale' };
+    if (!ctx.accounts.has(r.account) && Number(r.account[0]) <= 5) {
+      const parent = [...ctx.accounts].some((c) => r.account.startsWith(c.replace(/0+$/, '')));
+      if (!parent) return { error: `Compte ${r.account} : ne se rattache à aucun compte du plan SYSCOHADA` };
+    }
+    if (r.contact) {
+      if (r.account[0] !== '4') return { error: 'Un tiers ne se rattache qu\'à un compte de la classe 4' };
+      const k = ctx.contact(r.contact);
+      if (!k) return { error: `Tiers « ${r.contact} » introuvable (créez-le d'abord dans Contacts)` };
+      r.contactId = k.id;
+    }
+    r.net = net;
+  },
+  group: (rows) => [rows],
+  checkGroup: (g) => {
+    const d = round2(g.reduce((s, r) => s + Math.max(r.net, 0), 0)), c = round2(g.reduce((s, r) => s + Math.max(-r.net, 0), 0));
+    if (d !== c) return `Balance déséquilibrée : soldes débiteurs ${d.toLocaleString('fr-FR')}, soldes créditeurs ${c.toLocaleString('fr-FR')} (écart ${Math.abs(round2(d - c)).toLocaleString('fr-FR')})`;
+  },
+  save: async (g, _ctx, settings) => {
+    const r = await api<any>('/company/accounting/opening-balance', { body: { date: settings.date, lines: g.map((x) => ({
+      line: x._line, account: x.account, name: x.name ? String(x.name).slice(0, 120) : null, contactId: x.contactId ?? null,
+      debit: Math.max(x.net, 0), credit: Math.max(-x.net, 0),
+    })) } });
+    const created = r.accountsCreated.length ? `, ${r.accountsCreated.length} compte(s) créé(s)` : '';
+    return `À-nouveaux du ${settings.date.split('-').reverse().join('/')} en brouillon : ${r.lines} ligne(s)${created}`;
+  },
+  after: <>L'écriture « Balance d'ouverture » est en brouillon dans l'onglet « Écritures » (journal AN) : relisez-la puis validez-la.</>,
+  template: { file: 'modele-balance-ouverture.csv', rows: [
+    ['Compte', 'Intitulé', 'Tiers', 'Solde débiteur', 'Solde créditeur'],
+    ['101000', 'Capital social', '', '', 1000000],
+    ['241000', 'Matériel et outillage', '', 400000, ''],
+    ['411000', 'Clients', 'CLI-00001', 200000, ''],
+    ['401000', 'Fournisseurs', 'FRS-00001', '', 150000],
+    ['521100', 'Banque', '', 550000, ''],
+  ] },
+};

@@ -95,6 +95,10 @@ export const FEATURES: FeatureDef[] = [
     key: 'cash_flow', version: '1.6', label: 'Tableau des flux de trésorerie',
     description: "Tableau des flux de trésorerie du SYSCOHADA révisé (méthode indirecte, rubriques FA à FQ) calculé depuis la comptabilité : CAFG, variation du BFR, investissements, financement, trésorerie d'ouverture et de clôture, comparaison avec l'exercice précédent, impression.",
   },
+  {
+    key: 'opening_balance_import', version: '1.6', label: "Import de la balance d'ouverture",
+    description: "Reprise d'une comptabilité tenue ailleurs : import Excel ou CSV de la balance au jour de démarrage (comptes, soldes, détail par tiers), création des comptes manquants, écriture d'à-nouveaux en brouillon qui tient compte des soldes déjà enregistrés (caisse, banque, stock).",
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);

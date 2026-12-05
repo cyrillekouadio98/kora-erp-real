@@ -19,7 +19,7 @@ export interface ImportField {
   /** Valeur proposée quand la colonne est absente ou la cellule vide. */
   default?: string;
 }
-export interface ImportSetting { key: string; label: string; options: { value: string; label: string }[]; default?: string }
+export interface ImportSetting { key: string; label: string; options: { value: string; label: string }[]; default?: string; type?: 'date' }
 export type Rec = Record<string, any> & { _line: number };
 type Verdict = { error?: string; skip?: string } | void;
 
@@ -277,7 +277,9 @@ function ImportDialog<C>({ config, onClose }: { config: ImportConfig<C>; onClose
                 {sheet.rows.slice(0, 20).map((r, i) => <option key={i} value={i}>{i + 1} : {r.filter((c) => c !== null && String(c).trim()).slice(0, 4).map(String).join(' | ').slice(0, 60)}</option>)}
               </select></label>
             {settingList.map((s) => <label key={s.key} className="field">{s.label}
-              <select className="input" value={settings[s.key] ?? ''} onChange={(e) => setSettings({ ...settings, [s.key]: e.target.value })}>{s.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>)}
+              {s.type === 'date'
+                ? <input className="input" type="date" required value={settings[s.key] ?? ''} onChange={(e) => setSettings({ ...settings, [s.key]: e.target.value })} />
+                : <select className="input" value={settings[s.key] ?? ''} onChange={(e) => setSettings({ ...settings, [s.key]: e.target.value })}>{s.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>}</label>)}
           </div>
 
           <h3>Colonnes</h3>
