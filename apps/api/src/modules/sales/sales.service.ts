@@ -12,6 +12,7 @@ import { AuditService } from '../audit/audit.service';
 import { resolveLineUnits } from './units';
 import { customerTariff, PRICE_LISTS, tariffPrice } from './price-lists';
 import { AccountingService } from '../accounting/accounting.service';
+import { convertLines, fxDocColumns, PaymentAmounts, paymentAmounts, resolveFx, round2 } from '../accounting/fx';
 import { logoDataUrl } from '../companies/company-logo';
 import { MailService } from '../mail/mail.service';
 import { StockService } from '../stock/stock.service';
@@ -21,6 +22,8 @@ export interface LineInput { productId?: string | null; description: string; qua
 export interface DocInput {
   contactId: string; issueDate?: string; dueDate?: string | null; validUntil?: string | null; deliveryDate?: string | null; customerRef?: string | null;
   notes?: string | null; restock?: boolean; warehouseId?: string | null; lines: LineInput[];
+  /** Multi-devises : devise du document (XOF par défaut) et cours (francs CFA pour une unité). Les prix des lignes sont dans la devise. */
+  currency?: string; fxRate?: number | null;
 }
 
 const PREFIX: Record<SalesDocType, string> = { quote: 'DEV', order: 'CMD', invoice: 'FAC', credit_note: 'AV' };
@@ -67,6 +70,21 @@ export function computeTotals(lines: LineInput[]) {
 
 type SalesDocumentRow = Awaited<ReturnType<SalesService['doc']>>;
 
+/** Devise, cours et totaux en devise repris d'un document à l'autre (devis → commande → facture → avoir). */
+export const fxCopy = (src: { currency: string; fx_rate: string | null; fx_total_ht: string | null; fx_total_vat: string | null; fx_total_ttc: string | null }) =>
+  ({ currency: src.currency, fx_rate: src.fx_rate, fx_total_ht: src.fx_total_ht, fx_total_vat: src.fx_total_vat, fx_total_ttc: src.fx_total_ttc });
+
+/** Bloc « devise » de la lecture d'un document (vide en francs CFA). */
+export const fxView = (d: { currency: string; fx_rate: string | null; fx_total_ht: string | null; fx_total_vat: string | null; fx_total_ttc: string | null; fx_paid_amount: string; fx_credited_amount?: string }) => d.fx_rate ? {
+  currency: d.currency, rate: Number(d.fx_rate), totalHt: Number(d.fx_total_ht), totalVat: Number(d.fx_total_vat), totalTtc: Number(d.fx_total_ttc),
+  paidAmount: Number(d.fx_paid_amount), creditedAmount: Number(d.fx_credited_amount ?? 0),
+  remaining: Math.max(0, round2(Number(d.fx_total_ttc) - Number(d.fx_paid_amount) - Number(d.fx_credited_amount ?? 0))),
+} : null;
+/** Montants d'une ligne dans la devise du document. */
+export const fxLineView = (l: { fx_unit_price: string | null; fx_discount_amount: string | null; fx_total_ht: string | null; fx_total_vat: string | null }) => l.fx_unit_price === null ? null : {
+  unitPrice: Number(l.fx_unit_price), discountAmount: Number(l.fx_discount_amount ?? 0), totalHt: Number(l.fx_total_ht), totalVat: Number(l.fx_total_vat),
+};
+
 @Injectable()
 export class SalesService {
   constructor(private readonly db: DatabaseService, private readonly audit: AuditService, private readonly treasury: TreasuryService, private readonly accounting: AccountingService, private readonly stock: StockService, private readonly mail: MailService) {}
@@ -87,7 +105,7 @@ export class SalesService {
     return c;
   }
 
-  private async writeLines(trx: TenantTrx, t: TenantInfo, documentId: string, lines: LineInput[], contactId?: string | null) {
+  private async writeLines(trx: TenantTrx, t: TenantInfo, documentId: string, lines: LineInput[], contactId?: string | null, rate: number | null = null) {
     const productIds = [...new Set(lines.map((l) => l.productId).filter((x): x is string => !!x))];
     const prices = new Map<string, string>();
     if (productIds.length) {
@@ -99,16 +117,21 @@ export class SalesService {
     const units = await resolveLineUnits(trx, t, lines);
     // Liste de prix du client (fonctionnalité activée) : prix de référence de la ligne pour l'affichage des remises.
     const tariff = t.features.has(PRICE_LISTS) ? await customerTariff(trx, contactId) : null;
-    const totals = computeTotals(lines);
+    // Document en devise : prix saisis dans la devise, montants en francs CFA convertis au cours du document.
+    const conv = rate ? convertLines(lines, rate) : null;
+    const totals = conv ? conv.xof : computeTotals(lines);
     await trx.deleteFrom('sales_document_line').where('document_id', '=', documentId).execute();
     await trx.insertInto('sales_document_line').values(lines.map((l, i) => ({
       company_id: t.companyId, document_id: documentId, position: i + 1, product_id: l.productId ?? null, description: l.description,
-      quantity: l.quantity, unit: (l.unitId && units.get(l.unitId)?.name) || (l.unit ?? null), unit_price: l.unitPrice, discount_pct: l.discountPct ?? 0, discount_amount: l.discountAmount ?? 0, vat_rate: l.vatRate,
+      quantity: l.quantity, unit: (l.unitId && units.get(l.unitId)?.name) || (l.unit ?? null), unit_price: conv ? conv.columns[i].unit_price : l.unitPrice, discount_pct: l.discountPct ?? 0,
+      discount_amount: conv ? conv.columns[i].discount_amount : l.discountAmount ?? 0, vat_rate: l.vatRate,
       unit_factor: l.unitId ? units.get(l.unitId)!.factor : 1,
+      fx_unit_price: conv?.columns[i].fx_unit_price ?? null, fx_discount_amount: conv?.columns[i].fx_discount_amount ?? null,
+      fx_total_ht: conv?.columns[i].fx_total_ht ?? null, fx_total_vat: conv?.columns[i].fx_total_vat ?? null,
       // Prix de référence : catalogue de l'unité vendue (son prix propre, sinon article × coefficient),
       // ramené au prix de la liste du client quand il en a une.
       list_price: (() => {
-        if (!l.productId) return null;
+        if (!l.productId || conv) return null;
         const u = l.unitId ? units.get(l.unitId)! : null;
         const base = prices.has(l.productId) ? Number(prices.get(l.productId)) : null;
         const catalogue = u ? u.salePrice ?? (base === null ? null : Math.round(base * u.factor)) : base;
@@ -116,14 +139,14 @@ export class SalesService {
       })(),
       total_ht: totals.lines[i].ht, total_vat: totals.lines[i].vat,
     }))).execute();
-    return totals;
+    return { ...totals, doc: { total_ht: totals.ht, total_vat: totals.vat, total_ttc: totals.ttc, ...fxDocColumns(rate, conv?.fx) } };
   }
 
   async list(t: TenantInfo, f: { type: SalesDocType; status?: string; q?: string }) {
     return this.db.tenant(t.ctx, async (trx) => {
       let q = trx.selectFrom('sales_document as d').innerJoin('contact as c', (j) => j.onRef('c.id', '=', 'd.contact_id').onRef('c.company_id', '=', 'd.company_id'))
         .select(['d.id', 'd.type', 'd.status', 'd.number', 'd.issue_date as issueDate', 'd.due_date as dueDate', 'd.valid_until as validUntil',
-          'd.total_ht as totalHt', 'd.total_vat as totalVat', 'd.total_ttc as totalTtc', 'd.paid_amount as paidAmount', 'd.credited_amount as creditedAmount', 'd.refunded_amount as refundedAmount', 'd.currency',
+          'd.total_ht as totalHt', 'd.total_vat as totalVat', 'd.total_ttc as totalTtc', 'd.paid_amount as paidAmount', 'd.credited_amount as creditedAmount', 'd.refunded_amount as refundedAmount', 'd.currency', 'd.fx_total_ttc as fxTotalTtc',
           'd.delivery_date as deliveryDate', 'd.customer_ref as customerRef', 'd.created_at as createdAt', 'd.validated_at as validatedAt',
           'c.id as contactId', 'c.name as contactName', 'c.code as contactCode', 'd.site_id as siteId',
           (eb) => eb.selectFrom('site as s').select('s.name').whereRef('s.id', '=', 'd.site_id').whereRef('s.company_id', '=', 'd.company_id').as('siteName')])
@@ -144,6 +167,7 @@ export class SalesService {
       return rows.map((r) => ({
         items: items.get(r.id)?.join(', ') ?? '',
         ...r, totalHt: Number(r.totalHt), totalVat: Number(r.totalVat), totalTtc: Number(r.totalTtc), paidAmount: Number(r.paidAmount), creditedAmount: Number(r.creditedAmount),
+        fxTotalTtc: r.fxTotalTtc === null ? null : Number(r.fxTotalTtc),
         remaining: r.type === 'invoice' && r.status !== 'draft' ? balance({ total_ttc: r.totalTtc, paid_amount: r.paidAmount, credited_amount: r.creditedAmount, refunded_amount: r.refundedAmount }).remaining : 0,
         overdue: r.type === 'invoice' && OPEN_INVOICE.includes(r.status) && !!r.dueDate && r.dueDate < now,
       }));
@@ -163,7 +187,7 @@ export class SalesService {
     const payments = await trx.selectFrom('sales_payment as p')
       .leftJoin('treasury_movement as m', (j) => j.onRef('m.source_id', '=', 'p.id').onRef('m.company_id', '=', 'p.company_id'))
       .leftJoin('treasury_account as a', (j) => j.onRef('a.id', '=', 'm.account_id').onRef('a.company_id', '=', 'm.company_id'))
-      .select(['p.id', 'p.amount', 'p.paid_on as paidOn', 'p.method', 'p.reference', 'p.created_at as createdAt', 'a.name as accountName'])
+      .select(['p.id', 'p.amount', 'p.paid_on as paidOn', 'p.method', 'p.reference', 'p.created_at as createdAt', 'a.name as accountName', 'p.fx_amount', 'p.fx_rate', 'p.fx_difference'])
       .where('p.document_id', '=', id).orderBy('p.paid_on').orderBy('p.created_at').execute();
     const refunds = await trx.selectFrom('treasury_movement as m')
       .innerJoin('treasury_account as a', (j) => j.onRef('a.id', '=', 'm.account_id').onRef('a.company_id', '=', 'm.company_id'))
@@ -183,8 +207,9 @@ export class SalesService {
       acc[k].base += Number(l.total_ht); acc[k].vat += Number(l.total_vat);
       return acc;
     }, {})).sort((a, b) => b.rate - a.rate);
+    const fx = fxView(d);
     return {
-      id: d.id, type: d.type, status: d.status, number: d.number, issueDate: d.issue_date, dueDate: d.due_date, validUntil: d.valid_until,
+      fx, id: d.id, type: d.type, status: d.status, number: d.number, issueDate: d.issue_date, dueDate: d.due_date, validUntil: d.valid_until,
       siteId: d.site_id, siteName: (await trx.selectFrom('site').select('name').where('id', '=', d.site_id).executeTakeFirst())?.name ?? null,
       currency: d.currency, notes: d.notes, restock: d.restock, validatedAt: d.validated_at, sourceQuoteId: d.source_quote_id, sourceOrderId: d.source_order_id,
       deliveryDate: d.delivery_date, customerRef: d.customer_ref, warehouseId: d.warehouse_id,
@@ -196,8 +221,9 @@ export class SalesService {
       lines: lines.map((l) => ({ id: l.id, productId: l.product_id, description: l.description, quantity: Number(l.quantity), unit: l.unit, unitFactor: Number(l.unit_factor),
         unitPrice: Number(l.unit_price), discountPct: Number(l.discount_pct), discountAmount: Number(l.discount_amount), vatRate: Number(l.vat_rate), totalHt: Number(l.total_ht), totalVat: Number(l.total_vat),
         // Remise totale de la ligne en FCFA (pourcentage et montant confondus).
-        ...shownPrice(l) })),
-      payments: payments.map((p) => ({ ...p, amount: Number(p.amount) })),
+        ...shownPrice(l), fx: fxLineView(l) })),
+      payments: payments.map(({ fx_amount, fx_rate, fx_difference, ...p }) => ({ ...p, amount: Number(p.amount),
+        fx: fx_amount === null ? null : { amount: Number(fx_amount), rate: Number(fx_rate), difference: Number(fx_difference) } })),
       lastPaidOn: payments.at(-1)?.paidOn ?? null,
     };
   }
@@ -216,14 +242,15 @@ export class SalesService {
   async create(t: TenantInfo, type: SalesDocType, input: DocInput) {
     const id = await this.db.tenant(t.ctx, async (trx) => {
       await this.customer(trx, input.contactId);
+      const fx = await resolveFx(trx, t, input, input.issueDate ?? today());
       const d = await trx.insertInto('sales_document').values({
-        company_id: t.companyId, type, contact_id: input.contactId, issue_date: input.issueDate ?? today(), due_date: type === 'invoice' ? input.dueDate ?? null : null,
+        company_id: t.companyId, type, contact_id: input.contactId, issue_date: input.issueDate ?? today(), currency: fx.currency, fx_rate: fx.rate, due_date: type === 'invoice' ? input.dueDate ?? null : null,
         valid_until: type === 'quote' ? input.validUntil ?? null : null, notes: input.notes ?? null, number: null, source_quote_id: null, validated_by: null, created_by: t.ctx.userId,
         ...(type === 'order' ? { delivery_date: input.deliveryDate ?? null, customer_ref: input.customerRef ?? null } : {}),
         ...(await this.placement(trx, t, input.warehouseId)),
       }).returning('id').executeTakeFirstOrThrow();
-      const totals = await this.writeLines(trx, t, d.id, input.lines, input.contactId);
-      await trx.updateTable('sales_document').set({ total_ht: totals.ht, total_vat: totals.vat, total_ttc: totals.ttc }).where('id', '=', d.id).execute();
+      const totals = await this.writeLines(trx, t, d.id, input.lines, input.contactId, fx.rate);
+      await trx.updateTable('sales_document').set(totals.doc).where('id', '=', d.id).execute();
       await this.audit.tenant(trx, t.ctx, { action: `${type}.created`, entityType: 'sales_document', entityId: d.id, data: { totalTtc: totals.ttc } });
       return d.id;
     });
@@ -250,9 +277,15 @@ export class SalesService {
         if (w && w.site_id !== d.site_id) throw badRequest("Cet entrepôt appartient à un autre site que le document.", undefined, 'warehouse_other_site');
         patch.warehouse_id = w?.id ?? null;
       }
+      // Changer de devise ou de cours recalcule les lignes : elles doivent accompagner la modification.
+      const fx = await resolveFx(trx, t, input, (patch.issue_date as string | undefined) ?? d.issue_date, d);
+      if (d.type === 'credit_note' && fx.currency !== d.currency) throw badRequest("La devise d'un avoir est celle de la facture d'origine.", undefined, 'credit_note_currency');
+      if ((fx.currency !== d.currency || (fx.rate ?? null) !== (d.fx_rate === null ? null : Number(d.fx_rate))) && !input.lines) {
+        throw badRequest('Envoyez les lignes avec le changement de devise ou de cours.', undefined, 'lines_required');
+      }
       if (input.lines) {
-        const totals = await this.writeLines(trx, t, id, input.lines, (patch.contact_id as string | undefined) ?? d.contact_id);
-        Object.assign(patch, { total_ht: totals.ht, total_vat: totals.vat, total_ttc: totals.ttc });
+        const totals = await this.writeLines(trx, t, id, input.lines, (patch.contact_id as string | undefined) ?? d.contact_id, fx.rate);
+        Object.assign(patch, { currency: fx.currency, ...totals.doc });
       }
       if (Object.keys(patch).length) await trx.updateTable('sales_document').set(patch).where('id', '=', id).execute();
       await this.audit.tenant(trx, t.ctx, { action: `${d.type}.updated`, entityType: 'sales_document', entityId: id, data: { fields: Object.keys(patch) } });
@@ -340,7 +373,8 @@ export class SalesService {
       const inv = await this.doc(trx, d.source_invoice_id, true);
       if (Number(inv.refunded_amount) > 0) throw conflict(`La facture ${inv.number} a déjà fait l'objet d'un remboursement : l'avoir ${d.number} ne peut plus être remis en brouillon.`, 'invoice_refunded');
       const credited = Math.max(0, Number(inv.credited_amount) - Number(d.total_ttc));
-      await trx.updateTable('sales_document').set({ credited_amount: credited, status: invoiceStatus(Number(inv.total_ttc), Number(inv.paid_amount), credited) }).where('id', '=', inv.id).execute();
+      await trx.updateTable('sales_document').set({ credited_amount: credited, status: invoiceStatus(Number(inv.total_ttc), Number(inv.paid_amount), credited),
+        ...(d.fx_total_ttc ? { fx_credited_amount: Math.max(0, round2(Number(inv.fx_credited_amount) - Number(d.fx_total_ttc))) } : {}) }).where('id', '=', inv.id).execute();
     }
     await trx.updateTable('sales_document').set({ status: 'draft', validated_at: null, validated_by: null }).where('id', '=', d.id).execute();
     await this.audit.tenant(trx, t.ctx, { action: 'credit_note.reset_to_draft', entityType: 'sales_document', entityId: d.id, data: { number: d.number, totalTtc: Number(d.total_ttc) } });
@@ -362,6 +396,7 @@ export class SalesService {
     const doc = await trx.insertInto('sales_document').values({
       company_id: t.companyId, type, contact_id: src.contact_id, issue_date: today(), notes: src.notes, warehouse_id: src.warehouse_id, site_id: src.site_id, ...links,
       total_ht: src.total_ht, total_vat: src.total_vat, total_ttc: src.total_ttc, number: null, due_date: null, valid_until: null, validated_by: null, created_by: t.ctx.userId,
+      ...fxCopy(src),
       ...(type === 'order' ? { delivery_date: null, customer_ref: null } : {}),
     }).returning('id').executeTakeFirstOrThrow();
     const lines = await trx.selectFrom('sales_document_line').selectAll().where('document_id', '=', src.id).orderBy('position').execute();
@@ -422,33 +457,35 @@ export class SalesService {
     return this.get(t, id);
   }
 
-  async addPayment(t: TenantInfo, id: string, p: { amount: number; paidOn?: string; method: PaymentMethod; reference?: string | null; accountId?: string | null }) {
+  async addPayment(t: TenantInfo, id: string, p: PaymentAmounts & { paidOn?: string; method: PaymentMethod; reference?: string | null; accountId?: string | null }) {
     await this.db.tenant(t.ctx, async (trx) => {
       const d = await this.doc(trx, id, true);
       if (d.type !== 'invoice' || !OPEN_INVOICE.includes(d.status)) throw conflict("Un encaissement s'enregistre sur une facture émise et non soldée.", 'invalid_state');
-      const { remaining } = balance(d);
-      if (p.amount > remaining) throw badRequest(`Le montant dépasse le reste à payer (${remaining.toLocaleString('fr-FR')} FCFA).`, undefined, 'amount_too_high');
       const paidOn = p.paidOn ?? today();
       if (paidOn > today()) throw badRequest("La date d'encaissement ne peut pas être dans le futur.", undefined, 'future_date');
+      // En devise : francs CFA reçus au cours du jour, part soldée au cours de la facture, écart de change en 676 / 776.
+      const { amount, booked, fx } = await paymentAmounts(trx, d, p, balance(d).remaining, paidOn);
       const account = await this.treasury.resolveAccount(trx, p.accountId, p.method, d.site_id);
-      const pay = await trx.insertInto('sales_payment').values({ company_id: t.companyId, document_id: id, amount: p.amount, paid_on: paidOn, method: p.method, reference: p.reference ?? null, created_by: t.ctx.userId })
-        .returning('id').executeTakeFirstOrThrow();
-      await this.treasury.record(trx, t, { accountId: account.id, date: paidOn, direction: 'in', amount: p.amount, category: 'customer_payment', label: `Encaissement ${d.number}`,
-        contactId: d.contact_id, sourceType: 'sales_payment', sourceId: pay.id, reference: p.reference });
-      const paid = Number(d.paid_amount) + p.amount;
-      await trx.updateTable('sales_document').set({ paid_amount: paid, status: invoiceStatus(Number(d.total_ttc), paid, Number(d.credited_amount)) }).where('id', '=', id).execute();
-      await this.audit.tenant(trx, t.ctx, { action: 'invoice.payment_recorded', entityType: 'sales_document', entityId: id, data: { number: d.number, amount: p.amount, method: p.method } });
+      const pay = await trx.insertInto('sales_payment').values({ company_id: t.companyId, document_id: id, amount, paid_on: paidOn, method: p.method, reference: p.reference ?? null, created_by: t.ctx.userId,
+        fx_amount: fx?.amount ?? null, fx_rate: fx?.rate ?? null, fx_difference: fx?.difference ?? 0 }).returning('id').executeTakeFirstOrThrow();
+      await this.treasury.record(trx, t, { accountId: account.id, date: paidOn, direction: 'in', amount, category: 'customer_payment', label: `Encaissement ${d.number}${fx ? ` (${fx.amount.toLocaleString('fr-FR')} ${d.currency})` : ''}`,
+        contactId: d.contact_id, sourceType: 'sales_payment', sourceId: pay.id, reference: p.reference, fxDifference: fx?.difference });
+      const paid = Number(d.paid_amount) + booked;
+      await trx.updateTable('sales_document').set({ paid_amount: paid, status: invoiceStatus(Number(d.total_ttc), paid, Number(d.credited_amount)),
+        ...(fx ? { fx_paid_amount: round2(Number(d.fx_paid_amount) + fx.amount) } : {}) }).where('id', '=', id).execute();
+      await this.audit.tenant(trx, t.ctx, { action: 'invoice.payment_recorded', entityType: 'sales_document', entityId: id, data: { number: d.number, amount, method: p.method, ...(fx ? { currency: d.currency, fxAmount: fx.amount, fxRate: fx.rate, fxDifference: fx.difference } : {}) } });
     });
     return this.get(t, id);
   }
 
   /** Rembourse au client tout ou partie du trop-perçu d'une facture (après avoir). */
-  async refund(t: TenantInfo, id: string, r: { amount: number; method: PaymentMethod; accountId?: string | null; paidOn?: string; reference?: string | null }) {
+  async refund(t: TenantInfo, id: string, r: { amount?: number; method: PaymentMethod; accountId?: string | null; paidOn?: string; reference?: string | null }) {
     await this.db.tenant(t.ctx, async (trx) => {
       const d = await this.doc(trx, id, true);
       if (d.type !== 'invoice' || d.status === 'draft') throw conflict('Un remboursement se rattache à une facture émise.', 'invalid_state');
       const { refundDue } = balance(d);
       if (refundDue <= 0) throw conflict(`La facture ${d.number} n'a pas de trop-perçu à rembourser.`, 'nothing_to_refund');
+      if (!r.amount) throw badRequest('Indiquez le montant du remboursement (en francs CFA).', undefined, 'amount_required');
       if (r.amount > refundDue) throw badRequest(`Le remboursement dépasse le trop-perçu (${refundDue.toLocaleString('fr-FR')} FCFA).`, undefined, 'amount_too_high');
       const account = await this.treasury.resolveAccount(trx, r.accountId, r.method, d.site_id);
       await this.treasury.record(trx, t, { accountId: account.id, date: r.paidOn ?? today(), direction: 'out', amount: r.amount, category: 'customer_refund',
@@ -460,14 +497,15 @@ export class SalesService {
   }
 
   /** L'avoir validé diminue le reste à payer de sa facture ; il ne peut pas dépasser ce qui n'a pas encore été crédité. */
-  private async applyCreditNote(trx: TenantTrx, cn: { source_invoice_id: string | null; total_ttc: string }) {
+  private async applyCreditNote(trx: TenantTrx, cn: { source_invoice_id: string | null; total_ttc: string; fx_total_ttc: string | null }) {
     const inv = await this.doc(trx, cn.source_invoice_id!, true);
     const creditable = Number(inv.total_ttc) - Number(inv.credited_amount);
     if (Number(cn.total_ttc) > creditable) {
       throw badRequest(`L'avoir (${Number(cn.total_ttc).toLocaleString('fr-FR')} FCFA) dépasse le montant encore créditable de la facture ${inv.number} (${creditable.toLocaleString('fr-FR')} FCFA).`, undefined, 'credit_too_high');
     }
     const credited = Number(inv.credited_amount) + Number(cn.total_ttc);
-    await trx.updateTable('sales_document').set({ credited_amount: credited, status: invoiceStatus(Number(inv.total_ttc), Number(inv.paid_amount), credited) }).where('id', '=', inv.id).execute();
+    await trx.updateTable('sales_document').set({ credited_amount: credited, status: invoiceStatus(Number(inv.total_ttc), Number(inv.paid_amount), credited),
+      ...(cn.fx_total_ttc ? { fx_credited_amount: round2(Number(inv.fx_credited_amount) + Number(cn.fx_total_ttc)) } : {}) }).where('id', '=', inv.id).execute();
   }
 
   /** Prépare un avoir reprenant les lignes de la facture (à réduire pour un avoir partiel). */
@@ -481,6 +519,7 @@ export class SalesService {
       const cn = await trx.insertInto('sales_document').values({
         company_id: t.companyId, type: 'credit_note', contact_id: inv.contact_id, issue_date: today(), source_invoice_id: inv.id, notes: `Avoir sur la facture ${inv.number}`, site_id: inv.site_id,
         total_ht: inv.total_ht, total_vat: inv.total_vat, total_ttc: inv.total_ttc, number: null, due_date: null, valid_until: null, source_quote_id: null, validated_by: null, created_by: t.ctx.userId,
+        ...fxCopy(inv),
       }).returning('id').executeTakeFirstOrThrow();
       const lines = await trx.selectFrom('sales_document_line').selectAll().where('document_id', '=', inv.id).orderBy('position').execute();
       await trx.insertInto('sales_document_line').values(lines.map(({ id: _id, document_id: _d, ...l }) => ({ ...l, document_id: cn.id }))).execute();
@@ -552,8 +591,8 @@ export class SalesService {
       return {
         company, type: v.type, number: v.number, status: v.status, issueDate: v.issueDate, dueDate: v.dueDate, validUntil: v.validUntil, deliveryDate: v.deliveryDate, customerRef: v.customerRef, customer: v.customer, notes: v.notes,
         lines: v.lines, vatBreakdown: v.vatBreakdown, totalHt: v.totalHt, totalVat: v.totalVat, totalTtc: v.totalTtc, paidAmount: v.paidAmount,
-        creditedAmount: v.creditedAmount, remaining: v.remaining, lastPaidOn: v.lastPaidOn,
-        payments: v.payments.map((p) => ({ paidOn: p.paidOn, amount: p.amount })),
+        creditedAmount: v.creditedAmount, remaining: v.remaining, lastPaidOn: v.lastPaidOn, fx: v.fx,
+        payments: v.payments.map((p) => ({ paidOn: p.paidOn, amount: p.amount, fx: p.fx ? { amount: p.fx.amount } : null })),
       };
     });
   }

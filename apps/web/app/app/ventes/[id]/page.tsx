@@ -8,6 +8,7 @@ import { useSession } from '@/components/session';
 import { SalesEditor } from '@/components/sales-editor';
 import { Alert, Field, PaidRows, Pill, useAction } from '@/components/ui';
 import { AccountSelect } from '@/components/account-select';
+import { FxNote, FxPaymentDetail, FxPaymentFields, presented } from '@/components/fx';
 
 const LIST_HREF: Record<DocType, [string, string]> = { quote: ['/app/ventes/devis', 'Devis'], order: ['/app/ventes/commandes', 'Bons de commande'], invoice: ['/app/ventes/factures', 'Factures'], credit_note: ['/app/ventes/avoirs', 'Avoirs'] };
 
@@ -37,7 +38,7 @@ function Chain({ doc }: { doc: any }) {
 /** Message de relance prêt à copier (WhatsApp, SMS, e-mail). */
 function reminderText(doc: any, company: any) {
   const late = doc.dueDate && doc.dueDate < new Date().toISOString().slice(0, 10);
-  return `Bonjour ${doc.customer.name},\n\nSauf erreur de notre part, la facture ${doc.number} du ${date(doc.issueDate)}${late ? `, arrivée à échéance le ${date(doc.dueDate)},` : ''} présente un reste à payer de ${money(doc.remaining)}.\n\nMerci de bien vouloir procéder à son règlement ou de nous indiquer la date prévue. Si le paiement a déjà été effectué, veuillez ne pas tenir compte de ce message.\n\nCordialement,\n${company?.name ?? ''}`;
+  return `Bonjour ${doc.customer.name},\n\nSauf erreur de notre part, la facture ${doc.number} du ${date(doc.issueDate)}${late ? `, arrivée à échéance le ${date(doc.dueDate)},` : ''} présente un reste à payer de ${presented(doc).fmt(presented(doc).doc.remaining)}.\n\nMerci de bien vouloir procéder à son règlement ou de nous indiquer la date prévue. Si le paiement a déjà été effectué, veuillez ne pas tenir compte de ce message.\n\nCordialement,\n${company?.name ?? ''}`;
 }
 
 export default function SalesDocumentPage() {
@@ -75,7 +76,9 @@ export default function SalesDocumentPage() {
     });
   };
   const status = docStatus(type, doc.status);
-  const stamp = paymentStamp(doc);
+  // Document en devise : affiché et imprimé dans sa devise, avec la contre-valeur en FCFA.
+  const v = presented(doc);
+  const stamp = paymentStamp(v.doc, v.fmt);
   const validateText = { invoice: 'Émettre la facture ? Elle recevra son numéro définitif et ne pourra plus être modifiée.', quote: 'Valider le devis ? Il recevra son numéro et ne pourra plus être modifié.',
     order: 'Confirmer le bon de commande ? Il recevra son numéro et ne pourra plus être modifié ; il sera ensuite à facturer.',
     credit_note: "Émettre l'avoir ? Il diminuera le reste à payer de la facture d'origine et ne pourra plus être modifié." }[type];
@@ -109,7 +112,7 @@ export default function SalesDocumentPage() {
             <button className="btn" disabled={busy} onClick={() => act('credit-note')}>Établir un avoir</button>}
           {isOpen && writable && can('sales.update') && <button className="btn" onClick={() => { setCopied(false); setRem({ channel: 'whatsapp', note: '', promisedOn: '', message: reminderText(doc, company), sendEmail: !!doc.contact.email, to: doc.contact.email ?? '' }); }}>Relancer</button>}
           {isOpen && writable && can('cash.create') &&
-            <button className="btn primary" onClick={() => setPay({ amount: doc.remaining, method: 'cash', paidOn: new Date().toISOString().slice(0, 10), reference: '' })}>Enregistrer un encaissement</button>}
+            <button className="btn primary" onClick={() => setPay({ amount: doc.remaining, ...(doc.fx ? { fxAmount: doc.fx.remaining } : {}), method: 'cash', paidOn: new Date().toISOString().slice(0, 10), reference: '' })}>Enregistrer un encaissement</button>}
           {doc.status !== 'draft' && writable && can('sales.update') && <button className="btn" onClick={() => setSend({ to: doc.contact.email ?? '', message: '' })}>Envoyer par e-mail</button>}
           {doc.status !== 'draft' && <button className="btn" onClick={() => window.print()}>Imprimer / PDF</button>}
         </div>
@@ -149,18 +152,19 @@ export default function SalesDocumentPage() {
               <div className="small">{[doc.customer.taxId && `NCC ${doc.customer.taxId}`, doc.customer.rccm && `RCCM ${doc.customer.rccm}`].filter(Boolean).join(' · ')}</div></div>
             <div className="table-wrap"><table>
               <thead><tr><th>Désignation</th><th className="n">Qté</th><th className="n">Prix unit. HT</th><th className="n">Remise</th><th className="n">TVA</th><th className="n">Total HT</th></tr></thead>
-              <tbody>{doc.lines.map((l: any) => (
-                <tr key={l.id}><td>{l.description}</td><td className="n">{l.quantity.toLocaleString('fr-FR')}{l.unit ? ` ${l.unit}` : ''}</td><td className="n">{money(l.listPrice ?? l.unitPrice)}</td>
-                  <td className="n">{l.discount > 0 ? <>{money(l.discount)}{l.discountPct ? <div className="small muted">{l.discountPct} %</div> : null}</> : '—'}</td><td className="n">{l.vatRate} %</td><td className="n">{money(l.totalHt)}</td></tr>))}</tbody>
+              <tbody>{v.doc.lines.map((l: any) => (
+                <tr key={l.id}><td>{l.description}</td><td className="n">{l.quantity.toLocaleString('fr-FR')}{l.unit ? ` ${l.unit}` : ''}</td><td className="n">{v.fmt(l.listPrice ?? l.unitPrice)}</td>
+                  <td className="n">{l.discount > 0 ? <>{v.fmt(l.discount)}{l.discountPct ? <div className="small muted">{l.discountPct} %</div> : null}</> : '—'}</td><td className="n">{l.vatRate} %</td><td className="n">{v.fmt(l.totalHt)}</td></tr>))}</tbody>
             </table></div>
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <table className="vat"><thead><tr><th>Taux</th><th className="n">Base HT</th><th className="n">TVA</th></tr></thead>
-                <tbody>{doc.vatBreakdown.map((v: any) => <tr key={v.rate}><td>{v.rate} %</td><td className="n">{money(v.base)}</td><td className="n">{money(v.vat)}</td></tr>)}</tbody></table>
-              <dl className="totals">{doc.lines.some((l: any) => l.discount > 0) && <><dt>Remises accordées</dt><dd>− {money(doc.lines.reduce((x: number, l: any) => x + (l.discount ?? 0), 0))}</dd></>}<dt>Total HT</dt><dd>{money(doc.totalHt)}</dd><dt>TVA</dt><dd>{money(doc.totalVat)}</dd><dt className="grand">Total TTC</dt><dd className="grand">{money(doc.totalTtc)}</dd>
-                {isInvoice && doc.creditedAmount > 0 && <><dt>Avoirs</dt><dd>− {money(doc.creditedAmount)}</dd></>}
-                {isInvoice && <PaidRows payments={doc.payments} />}
-                {isInvoice && (doc.paidAmount > 0 || doc.creditedAmount > 0) && <><dt className="grand">Reste à payer</dt><dd className="grand">{money(doc.remaining)}</dd></>}</dl>
+                <tbody>{v.doc.vatBreakdown.map((r: any) => <tr key={r.rate}><td>{r.rate} %</td><td className="n">{v.fmt(r.base)}</td><td className="n">{v.fmt(r.vat)}</td></tr>)}</tbody></table>
+              <dl className="totals">{v.doc.lines.some((l: any) => l.discount > 0) && <><dt>Remises accordées</dt><dd>− {v.fmt(v.doc.lines.reduce((x: number, l: any) => x + (l.discount ?? 0), 0))}</dd></>}<dt>Total HT</dt><dd>{v.fmt(v.doc.totalHt)}</dd><dt>TVA</dt><dd>{v.fmt(v.doc.totalVat)}</dd><dt className="grand">Total TTC</dt><dd className="grand">{v.fmt(v.doc.totalTtc)}</dd>
+                {isInvoice && v.doc.creditedAmount > 0 && <><dt>Avoirs</dt><dd>− {v.fmt(v.doc.creditedAmount)}</dd></>}
+                {isInvoice && <PaidRows payments={v.doc.payments} fmt={v.fmt} />}
+                {isInvoice && (v.doc.paidAmount > 0 || v.doc.creditedAmount > 0) && <><dt className="grand">Reste à payer</dt><dd className="grand">{v.fmt(v.doc.remaining)}</dd></>}</dl>
             </div>
+            <FxNote doc={doc} />
             {doc.notes && <p className="small" style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{doc.notes}</p>}
           </article>
         )}
@@ -168,7 +172,7 @@ export default function SalesDocumentPage() {
       {isInvoice && doc.payments.length > 0 && (
         <div className="card no-print"><header><h2>Encaissements</h2></header>
           <div className="table-wrap"><table><tbody>{doc.payments.map((p: any) => (
-            <tr key={p.id}><td>{date(p.paidOn)}</td><td>{PAYMENT_METHODS[p.method]}{p.accountName && <div className="small muted">{p.accountName}</div>}</td><td className="small muted">{p.reference}</td><td className="n">{money(p.amount)}</td></tr>))}</tbody></table></div>
+            <tr key={p.id}><td>{date(p.paidOn)}</td><td>{PAYMENT_METHODS[p.method]}{p.accountName && <div className="small muted">{p.accountName}</div>}</td><td className="small muted">{p.reference}</td><td className="n">{money(p.amount)}{doc.fx && <FxPaymentDetail p={p} currency={doc.fx.currency} />}</td></tr>))}</tbody></table></div>
         </div>
       )}
 
@@ -212,12 +216,16 @@ export default function SalesDocumentPage() {
         <div className="modal-back" onClick={() => setPay(null)}>
           <form className="modal" style={{ width: 'min(460px, 100%)' }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => {
             e.preventDefault();
-            run(async () => { setDoc(await api(`/company/sales/documents/${id}/payments`, { body: { ...pay, amount: Number(pay.amount), reference: pay.reference || null, accountId: pay.accountId || null } })); setPay(null); });
+            const { amount, fxAmount, fxRate, fixed, ...rest } = pay;
+            const sums = doc.fx ? { fxAmount: Number(fxAmount), ...(fixed ? {} : { fxRate: Number(fxRate) }) } : { amount: Number(amount) };
+            run(async () => { setDoc(await api(`/company/sales/documents/${id}/payments`, { body: { ...rest, ...sums, reference: pay.reference || null, accountId: pay.accountId || null } })); setPay(null); });
           }}>
             <h2>Encaissement — {doc.number}</h2>
-            <p className="small muted" style={{ margin: 0 }}>Reste à payer : <b>{money(doc.remaining)}</b></p>
+            <p className="small muted" style={{ margin: 0 }}>Reste à payer : <b>{v.fmt(v.doc.remaining)}</b>{doc.fx && ` (${money(doc.remaining)} au cours de la facture)`}</p>
             <Alert>{error}</Alert>
-            <Field label="Montant (FCFA)" type="number" min={1} max={doc.remaining} required value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} />
+            {doc.fx
+              ? <FxPaymentFields doc={doc} pay={pay} setPay={setPay} side="customer" />
+              : <Field label="Montant (FCFA)" type="number" min={1} max={doc.remaining} required value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} />}
             <label className="field">Mode de paiement
               <select className="input" value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })}>{paymentMethods(ctx?.entitlements.modules ?? []).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
             </label>
@@ -257,7 +265,7 @@ export default function SalesDocumentPage() {
             });
           }}>
             <h2>Relancer {doc.customer.name}</h2>
-            <p className="small muted" style={{ margin: 0 }}>Facture {doc.number} · reste à payer <b>{money(doc.remaining)}</b>{doc.contact.phone ? ` · ${doc.contact.phone}` : ''}{doc.contact.email ? ` · ${doc.contact.email}` : ''}</p>
+            <p className="small muted" style={{ margin: 0 }}>Facture {doc.number} · reste à payer <b>{v.fmt(v.doc.remaining)}</b>{doc.contact.phone ? ` · ${doc.contact.phone}` : ''}{doc.contact.email ? ` · ${doc.contact.email}` : ''}</p>
             <Alert>{error}</Alert>
             <label className="field">Message (modifiable)
               <textarea className="input" rows={8} value={rem.message} onChange={(e) => setRem({ ...rem, message: e.target.value })} />

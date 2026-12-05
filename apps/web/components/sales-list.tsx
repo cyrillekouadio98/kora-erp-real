@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
-import { date, docStatus, DocType, money } from '@/lib/format';
+import { date, docStatus, DocType, fxMoney, money } from '@/lib/format';
 import { useSession } from '@/components/session';
 import { ImportButton } from '@/components/import';
 import { SALES_IMPORT } from '@/components/import-configs';
@@ -66,7 +66,7 @@ export function SalesList({ type }: { type: DocType }) {
               {isOrder && <td className="small">{d.customerRef ?? '—'}</td>}
               {!isCredit && <td style={{ whiteSpace: 'nowrap' }}>{date(isInvoice ? d.dueDate : isOrder ? d.deliveryDate : d.validUntil)}{d.overdue && <> <Pill tone="crit">En retard</Pill></>}</td>}
               <td><Pill tone={docStatus(type, d.status)[1]}>{docStatus(type, d.status)[0]}</Pill></td>
-              <td className="n" style={{ whiteSpace: 'nowrap' }}>{money(d.totalTtc)}</td>
+              <td className="n" style={{ whiteSpace: 'nowrap' }}>{money(d.totalTtc)}{d.fxTotalTtc !== null && d.fxTotalTtc !== undefined && <div className="small muted">{fxMoney(d.fxTotalTtc, d.currency)}</div>}</td>
               {isInvoice && <td className="n" style={{ whiteSpace: 'nowrap' }}>{d.status === 'draft' ? '—' : money(d.remaining)}</td>}
             </tr>
           ))}

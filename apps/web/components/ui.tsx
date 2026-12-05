@@ -59,9 +59,9 @@ export function ActivityField({ value, onChange, disabled }: { value: string; on
 }
 
 /** Lignes « Déjà réglé » d'une facture dans le bloc des totaux : une par paiement, datée. */
-export function PaidRows({ payments }: { payments: { id?: string; paidOn: string; amount: number }[] }) {
+export function PaidRows({ payments, fmt = (n) => money(n) }: { payments: { id?: string; paidOn: string; amount: number }[]; fmt?: (n: number) => string }) {
   return <>{payments.map((p, i) => (
-    <Fragment key={p.id ?? i}><dt>Déjà réglé le {date(p.paidOn)}</dt><dd>− {money(p.amount)}</dd></Fragment>))}</>;
+    <Fragment key={p.id ?? i}><dt>Déjà réglé le {date(p.paidOn)}</dt><dd>− {fmt(p.amount)}</dd></Fragment>))}</>;
 }
 
 /** Teinte stable tirée d'un texte : même nom, même couleur (initiales, étiquettes). */

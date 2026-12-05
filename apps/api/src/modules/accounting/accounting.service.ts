@@ -14,7 +14,7 @@ import { AuditService } from '../audit/audit.service';
  */
 export const ACCOUNTS = {
   customer: '411000', supplier: '401000', suspense: '471000', vatCollected: '443100', vatDeductible: '445200', transfer: '585000', otherCharges: '658000', otherIncome: '758000',
-  salesGoods: '701000', salesServices: '706000', purchaseGoods: '601000', purchaseServices: '605000',
+  salesGoods: '701000', salesServices: '706000', purchaseGoods: '601000', purchaseServices: '605000', fxLoss: '676000', fxGain: '776000',
 };
 /**
  * Contreparties proposées pour les soldes d'ouverture (stock initial, caisses et banques) :
@@ -206,9 +206,14 @@ export class AccountingService {
     else if (m.counterpart_code) counterpart = m.counterpart_code;
     else counterpart = MOVEMENT_COUNTERPART[m.category] ?? (m.direction === 'in' ? ACCOUNTS.otherIncome : ACCOUNTS.otherCharges);
     const amount = Number(m.amount);
+    // Règlement en devise : le tiers est soldé au cours de la facture, l'écart va en perte (676) ou gain (776) de change.
+    const diff = Number(m.fx_difference ?? 0);
+    const settled = amount - diff;
     const treasury = { account: m.ledger_code, label: m.label, ...(m.direction === 'in' ? { debit: amount } : { credit: amount }) };
-    const other = { account: counterpart, contactId, label: m.label, ...(m.direction === 'in' ? { credit: amount } : { debit: amount }) };
-    await this.postEntry(trx, t, { journal: 'TR', date: m.date, label: m.label, reference: m.reference, sourceType: 'treasury_movement', sourceId: m.id, lines: [treasury, other] });
+    const other = { account: counterpart, contactId, label: m.label, ...(m.direction === 'in' ? { credit: settled } : { debit: settled }) };
+    const loss = (m.direction === 'in') === (diff < 0);
+    const fx = diff ? [{ account: loss ? ACCOUNTS.fxLoss : ACCOUNTS.fxGain, label: `Écart de change — ${m.label}`, ...(loss ? { debit: Math.abs(diff) } : { credit: Math.abs(diff) }) }] : [];
+    await this.postEntry(trx, t, { journal: 'TR', date: m.date, label: m.label, reference: m.reference, sourceType: 'treasury_movement', sourceId: m.id, lines: [treasury, other, ...fx] });
   }
 
   /** Écart entre le solde d'ouverture d'un compte de trésorerie et ce qui est déjà passé en à-nouveaux. */

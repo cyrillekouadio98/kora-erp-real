@@ -150,11 +150,14 @@ export interface ProductPhotoTable { company_id: string; product_id: string; mim
 export type SalesDocType = 'quote' | 'order' | 'invoice' | 'credit_note';
 export type SalesDocStatus = 'draft' | 'sent' | 'accepted' | 'refused' | 'ordered' | 'invoiced' | 'confirmed' | 'cancelled' | 'issued' | 'partially_paid' | 'paid' | 'credited';
 type NumDefault = ColumnType<string, number | string | undefined, number | string>;
+/** Montant en devise (multi-devises) : vide pour un document en francs CFA. */
+type FxNum = ColumnType<string | null, number | string | null | undefined, number | string | null>;
 export interface SalesDocumentTable {
   company_id: string; site_id: Generated<string>; id: Generated<string>; type: SalesDocType; status: Generated<SalesDocStatus>; number: string | null; contact_id: string;
   customer: JsonDefault<Record<string, unknown>>; issue_date: DateCol; due_date: DateNullable; valid_until: DateNullable; currency: Generated<string>; notes: string | null;
   total_ht: NumDefault; total_vat: NumDefault; total_ttc: NumDefault; paid_amount: NumDefault; credited_amount: NumDefault; refunded_amount: NumDefault; restock: Generated<boolean>; source_quote_id: string | null; source_invoice_id: string | null;
   source_order_id: string | null; delivery_date: DateNullable; customer_ref: string | null; warehouse_id: string | null;
+  fx_rate: FxNum; fx_total_ht: FxNum; fx_total_vat: FxNum; fx_total_ttc: FxNum; fx_paid_amount: NumDefault; fx_credited_amount: NumDefault;
   pos_session_id: ColumnType<string | null, string | null | undefined, string | null>; cash_tendered: ColumnType<string | null, number | null | undefined, number | null>;
   validated_at: TsNullable; validated_by: string | null; created_by: string | null; created_at: Generated<Date>; updated_at: Generated<Date>;
 }
@@ -163,10 +166,12 @@ export interface SalesDocumentLineTable {
   quantity: Num; unit: string | null; unit_price: Num; discount_pct: NumDefault; discount_amount: NumDefault; list_price?: NumNullable; vat_rate: Num; total_ht: Num; total_vat: Num;
   /** Coefficient vers l'unité de stock de l'article (1 : unité de l'article). */
   unit_factor: NumDefault;
+  fx_unit_price: FxNum; fx_discount_amount: FxNum; fx_total_ht: FxNum; fx_total_vat: FxNum;
 }
 export type PaymentMethod = 'cash' | 'mobile_money' | 'bank_transfer' | 'cheque' | 'card';
 export interface SalesPaymentTable {
   company_id: string; id: Generated<string>; document_id: string; amount: Num; paid_on: DateCol; method: PaymentMethod; reference: string | null;
+  fx_amount: FxNum; fx_rate: FxNum; fx_difference: NumDefault;
   created_by: string | null; created_at: Generated<Date>;
 }
 
@@ -184,6 +189,7 @@ export interface PurchaseDocumentTable {
   company_id: string; site_id: Generated<string>; id: Generated<string>; type: PurchaseDocType; status: Generated<PurchaseDocStatus>; number: string | null; contact_id: string;
   supplier: JsonDefault<Record<string, unknown>>; supplier_ref: string | null; issue_date: DateCol; due_date: DateNullable; expected_date: DateNullable;
   currency: Generated<string>; notes: string | null; total_ht: NumDefault; total_vat: NumDefault; total_ttc: NumDefault; paid_amount: NumDefault;
+  fx_rate: FxNum; fx_total_ht: FxNum; fx_total_vat: FxNum; fx_total_ttc: FxNum; fx_paid_amount: NumDefault;
   source_order_id: string | null; warehouse_id: string | null; validated_at: TsNullable; validated_by: string | null; created_by: string | null; created_at: Generated<Date>; updated_at: Generated<Date>;
 }
 export type PurchaseDocumentLineTable = SalesDocumentLineTable & { lot_number: ColumnType<string | null, string | null | undefined, string | null>; expiry_date: ColumnType<string | null, string | null | undefined, string | null> };
@@ -198,7 +204,7 @@ export type MovementSource = 'sales_payment' | 'purchase_payment' | 'sales_refun
 export interface TreasuryMovementTable {
   company_id: string; id: Generated<string>; account_id: string; date: DateCol; direction: 'in' | 'out'; amount: Num; category: string; label: string;
   contact_id: string | null; source_type: MovementSource; source_id: string | null; transfer_id: string | null; reversal_of: string | null; reversed_by: string | null;
-  reference: string | null; counterpart_code: Generated<string | null>; status: Generated<'posted' | 'draft'>; created_by: string | null; created_at: Generated<Date>;
+  reference: string | null; counterpart_code: Generated<string | null>; status: Generated<'posted' | 'draft'>; fx_difference: NumDefault; created_by: string | null; created_at: Generated<Date>;
 }
 
 export interface CompanyFormationTable {
@@ -212,7 +218,7 @@ export interface CompanyFormationStepTable {
 
 export interface LedgerAccountTable { company_id: string; code: string; name: string; is_system: Generated<boolean>; archived_at: TsNullable; created_at: Generated<Date>; }
 export interface JournalTable { company_id: string; code: string; name: string; }
-export type EntrySource = 'manual' | 'sales_document' | 'purchase_document' | 'treasury_movement' | 'treasury_opening' | 'stock_opening' | 'stock_variation' | 'payroll_run' | 'year_closing' | 'formation' | 'fixed_asset' | 'pos_session' | 'reversal' | 'year_end_adjustment' | 'year_end_reversal' | 'tax_return';
+export type EntrySource = 'manual' | 'sales_document' | 'purchase_document' | 'treasury_movement' | 'treasury_opening' | 'stock_opening' | 'stock_variation' | 'payroll_run' | 'year_closing' | 'formation' | 'fixed_asset' | 'pos_session' | 'reversal' | 'year_end_adjustment' | 'year_end_reversal' | 'tax_return' | 'fx_revaluation';
 export interface JournalEntryTable {
   company_id: string; site_id: string | null; id: Generated<string>; journal_code: string; number: string | null; date: string; label: string; reference: string | null;
   status: Generated<'draft' | 'posted'>; source_type: EntrySource; source_id: string | null; reversal_of: string | null; reversed_by: string | null;
@@ -398,6 +404,11 @@ export interface TaxReturnTable {
   company_id: string; id: Generated<string>; kind: 'vat' | 'payroll_tax'; period: string; amount: NumDefault; credit: NumDefault; details: Json; entry_id: string | null;
   reference: string | null; filed_on: DateNullable; created_by: string | null; created_at: Generated<Date>;
 }
+export interface ExchangeRateTable { company_id: string; id: Generated<string>; currency: string; date: DateCol; rate: Num; created_by: string | null; created_at: Generated<Date>; }
+export interface FxRevaluationTable {
+  company_id: string; id: Generated<string>; year: number; rates: Json; details: Json; entry_id: string | null; reversal_id: string | null; provision_entry_id: string | null;
+  created_by: string | null; created_at: Generated<Date>;
+}
 export interface BudgetTable { company_id: string; id: Generated<string>; name: string; year: number; axis_id: string | null; section_id: string | null; archived_at: TsNullable; created_by: string | null; created_at: Generated<Date>; }
 export interface BudgetLineTable { company_id: string; id: Generated<string>; budget_id: string; position: Generated<number>; account: string; months: ColumnType<string[], number[], number[]>; }
 export interface AnalyticRuleTable { company_id: string; id: Generated<string>; axis_id: string; account: string; section_id: string; created_at: Generated<Date>; }
@@ -430,6 +441,6 @@ export interface DB {
   stock_movement: StockMovementTable; warehouse: WarehouseTable; stock_level: StockLevelTable; stock_document: StockDocumentTable; stock_document_line: StockDocumentLineTable;
   employee: EmployeeTable; employee_photo: EmployeePhotoTable; contact_logo: ContactLogoTable; company_logo: CompanyLogoTable; site: SiteTable; appointment: AppointmentTable; appointment_attendee: AppointmentAttendeeTable; evaluation_campaign: EvaluationCampaignTable; evaluation: EvaluationTable; payroll_settings: PayrollSettingsTable; payroll_run: PayrollRunTable; payslip: PayslipTable;
   email_message: EmailMessageTable; platform_mail_settings: PlatformMailSettingsTable; company_feature: CompanyFeatureTable; company_module: CompanyModuleTable; stock_lot: StockLotTable; product_unit: ProductUnitTable; price_list: PriceListTable; price_list_item: PriceListItemTable; bank_statement_line: BankStatementLineTable; fixed_asset: FixedAssetTable; fixed_asset_depreciation: FixedAssetDepreciationTable; opportunity: OpportunityTable; opportunity_activity: OpportunityActivityTable; dunning_settings: DunningSettingsTable; expense_claim: ExpenseClaimTable; expense_receipt: ExpenseReceiptTable; stock_movement_lot: StockMovementLotTable; password_reset: PasswordResetTable; document_share: DocumentShareTable; fiscal_year_closing: FiscalYearClosingTable; leave_request: LeaveRequestTable;
-  task: TaskTable; task_item: TaskItemTable; task_comment: TaskCommentTable; lettering: LetteringTable; lettering_line: LetteringLineTable; analytic_axis: AnalyticAxisTable; analytic_section: AnalyticSectionTable; analytic_allocation: AnalyticAllocationTable; analytic_rule: AnalyticRuleTable; budget: BudgetTable; tax_return: TaxReturnTable; budget_line: BudgetLineTable; year_end_adjustment: YearEndAdjustmentTable; journal_attachment: JournalAttachmentTable;
+  task: TaskTable; task_item: TaskItemTable; task_comment: TaskCommentTable; lettering: LetteringTable; lettering_line: LetteringLineTable; analytic_axis: AnalyticAxisTable; analytic_section: AnalyticSectionTable; analytic_allocation: AnalyticAllocationTable; analytic_rule: AnalyticRuleTable; budget: BudgetTable; tax_return: TaxReturnTable; exchange_rate: ExchangeRateTable; fx_revaluation: FxRevaluationTable; budget_line: BudgetLineTable; year_end_adjustment: YearEndAdjustmentTable; journal_attachment: JournalAttachmentTable;
   conversation: ConversationTable; conversation_message: ConversationMessageTable; conversation_member: ConversationMemberTable; announcement: AnnouncementTable; announcement_recipient: AnnouncementRecipientTable; message_attachment: MessageAttachmentTable;
 }

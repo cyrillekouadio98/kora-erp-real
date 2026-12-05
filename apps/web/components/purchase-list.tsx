@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
-import { date, money, PURCHASE_STATUS } from '@/lib/format';
+import { date, fxMoney, money, PURCHASE_STATUS } from '@/lib/format';
 import { useSession } from '@/components/session';
 import { ImportButton } from '@/components/import';
 import { PURCHASES_IMPORT } from '@/components/import-configs';
@@ -54,7 +54,7 @@ export function PurchaseList({ type }: { type: 'order' | 'invoice' }) {
               <td style={{ whiteSpace: 'nowrap' }}>{date(d.issueDate)}</td>
               <td style={{ whiteSpace: 'nowrap' }}>{date(isInvoice ? d.dueDate : d.expectedDate)}{d.overdue && <> <Pill tone="crit">En retard</Pill></>}</td>
               <td><Pill tone={PURCHASE_STATUS[d.status][1]}>{PURCHASE_STATUS[d.status][0]}</Pill></td>
-              <td className="n" style={{ whiteSpace: 'nowrap' }}>{money(d.totalTtc)}</td>
+              <td className="n" style={{ whiteSpace: 'nowrap' }}>{money(d.totalTtc)}{d.fxTotalTtc !== null && d.fxTotalTtc !== undefined && <div className="small muted">{fxMoney(d.fxTotalTtc, d.currency)}</div>}</td>
               {isInvoice && <td className="n" style={{ whiteSpace: 'nowrap' }}>{d.status === 'draft' ? '—' : money(d.remaining)}</td>}
             </tr>
           ))}

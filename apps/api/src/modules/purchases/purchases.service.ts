@@ -10,11 +10,14 @@ import { AuditService } from '../audit/audit.service';
 import { AccountingService } from '../accounting/accounting.service';
 import { StockService } from '../stock/stock.service';
 import { TreasuryService } from '../treasury/treasury.service';
-import { addDays, computeTotals, LineInput, today } from '../sales/sales.service';
+import { addDays, computeTotals, fxCopy, fxLineView, fxView, LineInput, today } from '../sales/sales.service';
+import { convertLines, fxDocColumns, PaymentAmounts, paymentAmounts, resolveFx, round2 } from '../accounting/fx';
 import { resolveLineUnits } from '../sales/units';
 
 export interface PurchaseInput {
   contactId: string; supplierRef?: string | null; issueDate?: string; dueDate?: string | null; expectedDate?: string | null; notes?: string | null; warehouseId?: string | null; lines: PurchaseLineInput[];
+  /** Multi-devises : devise du document (XOF par défaut) et cours ; les prix des lignes sont dans la devise. */
+  currency?: string; fxRate?: number | null;
 }
 /** Ligne d'achat : lot et date limite des articles suivis par lots (fonctionnalité stock_lots). */
 export type PurchaseLineInput = LineInput & { lotNumber?: string | null; expiryDate?: string | null };
@@ -44,7 +47,7 @@ export class PurchasesService {
     return c;
   }
 
-  private async writeLines(trx: TenantTrx, t: TenantInfo, documentId: string, lines: PurchaseLineInput[]) {
+  private async writeLines(trx: TenantTrx, t: TenantInfo, documentId: string, lines: PurchaseLineInput[], rate: number | null = null) {
     const productIds = [...new Set(lines.map((l) => l.productId).filter((x): x is string => !!x))];
     if (productIds.length) {
       if (!productIds.every(isUuid)) throw badRequest('Article introuvable.', undefined, 'unknown_product');
@@ -52,14 +55,19 @@ export class PurchasesService {
       if (found.length !== productIds.length) throw badRequest('Un ou plusieurs articles sont introuvables.', undefined, 'unknown_product');
     }
     const units = await resolveLineUnits(trx, t, lines);
-    const totals = computeTotals(lines);
+    // Document en devise : prix saisis dans la devise, montants (et coûts de stock) en francs CFA au cours du document.
+    const conv = rate ? convertLines(lines, rate) : null;
+    const totals = conv ? conv.xof : computeTotals(lines);
     await trx.deleteFrom('purchase_document_line').where('document_id', '=', documentId).execute();
     await trx.insertInto('purchase_document_line').values(lines.map((l, i) => ({
       company_id: t.companyId, document_id: documentId, position: i + 1, product_id: l.productId ?? null, description: l.description,
-      quantity: l.quantity, unit: (l.unitId && units.get(l.unitId)?.name) || (l.unit ?? null), unit_factor: l.unitId ? units.get(l.unitId)!.factor : 1, unit_price: l.unitPrice, discount_pct: l.discountPct ?? 0, discount_amount: l.discountAmount ?? 0, vat_rate: l.vatRate,
+      quantity: l.quantity, unit: (l.unitId && units.get(l.unitId)?.name) || (l.unit ?? null), unit_factor: l.unitId ? units.get(l.unitId)!.factor : 1,
+      unit_price: conv ? conv.columns[i].unit_price : l.unitPrice, discount_pct: l.discountPct ?? 0, discount_amount: conv ? conv.columns[i].discount_amount : l.discountAmount ?? 0, vat_rate: l.vatRate,
       total_ht: totals.lines[i].ht, total_vat: totals.lines[i].vat, lot_number: l.lotNumber?.trim() || null, expiry_date: l.expiryDate ?? null,
+      fx_unit_price: conv?.columns[i].fx_unit_price ?? null, fx_discount_amount: conv?.columns[i].fx_discount_amount ?? null,
+      fx_total_ht: conv?.columns[i].fx_total_ht ?? null, fx_total_vat: conv?.columns[i].fx_total_vat ?? null,
     }))).execute();
-    return totals;
+    return { ...totals, doc: { total_ht: totals.ht, total_vat: totals.vat, total_ttc: totals.ttc, ...fxDocColumns(rate, conv?.fx) } };
   }
 
   /** Refuse d'enregistrer deux fois la même facture d'un fournisseur. */
@@ -74,7 +82,7 @@ export class PurchasesService {
     return this.db.tenant(t.ctx, async (trx) => {
       let q = trx.selectFrom('purchase_document as d').innerJoin('contact as c', (j) => j.onRef('c.id', '=', 'd.contact_id').onRef('c.company_id', '=', 'd.company_id'))
         .select(['d.id', 'd.type', 'd.status', 'd.number', 'd.supplier_ref as supplierRef', 'd.issue_date as issueDate', 'd.due_date as dueDate', 'd.expected_date as expectedDate',
-          'd.total_ht as totalHt', 'd.total_vat as totalVat', 'd.total_ttc as totalTtc', 'd.paid_amount as paidAmount', 'd.currency', 'c.id as contactId', 'c.name as contactName', 'c.code as contactCode', 'd.site_id as siteId'])
+          'd.total_ht as totalHt', 'd.total_vat as totalVat', 'd.total_ttc as totalTtc', 'd.paid_amount as paidAmount', 'd.currency', 'd.fx_total_ttc as fxTotalTtc', 'c.id as contactId', 'c.name as contactName', 'c.code as contactCode', 'd.site_id as siteId'])
         .where('d.type', '=', f.type).orderBy('d.created_at', 'desc').limit(1000);
       q = inScope(q, t, 'd.site_id');
       if (f.status) q = q.where('d.status', '=', f.status as PurchaseDocStatus);
@@ -85,6 +93,7 @@ export class PurchasesService {
       const now = today();
       return (await q.execute()).map((r) => ({
         ...r, totalHt: Number(r.totalHt), totalVat: Number(r.totalVat), totalTtc: Number(r.totalTtc), paidAmount: Number(r.paidAmount),
+        fxTotalTtc: r.fxTotalTtc === null ? null : Number(r.fxTotalTtc),
         remaining: r.type === 'invoice' && r.status !== 'draft' ? Math.max(0, Number(r.totalTtc) - Number(r.paidAmount)) : 0,
         overdue: r.type === 'invoice' && OPEN.includes(r.status) && !!r.dueDate && r.dueDate < now,
       }));
@@ -100,7 +109,7 @@ export class PurchasesService {
       const payments = await trx.selectFrom('purchase_payment as p')
         .leftJoin('treasury_movement as m', (j) => j.onRef('m.source_id', '=', 'p.id').onRef('m.company_id', '=', 'p.company_id'))
         .leftJoin('treasury_account as a', (j) => j.onRef('a.id', '=', 'm.account_id').onRef('a.company_id', '=', 'm.company_id'))
-        .select(['p.id', 'p.amount', 'p.paid_on as paidOn', 'p.method', 'p.reference', 'p.created_at as createdAt', 'a.name as accountName'])
+        .select(['p.id', 'p.amount', 'p.paid_on as paidOn', 'p.method', 'p.reference', 'p.created_at as createdAt', 'a.name as accountName', 'p.fx_amount', 'p.fx_rate', 'p.fx_difference'])
         .where('p.document_id', '=', id).orderBy('p.paid_on').orderBy('p.created_at').execute();
       const related = await trx.selectFrom('purchase_document').select(['id', 'type', 'number', 'status'])
         .where((eb) => eb.or([eb('id', '=', d.source_order_id ?? id), eb('source_order_id', '=', id)])).where('id', '!=', id).execute();
@@ -111,7 +120,7 @@ export class PurchasesService {
         return acc;
       }, {})).sort((a, b) => b.rate - a.rate);
       return {
-        id: d.id, type: d.type, status: d.status, number: d.number, supplierRef: d.supplier_ref, issueDate: d.issue_date, dueDate: d.due_date, expectedDate: d.expected_date,
+        fx: fxView(d), id: d.id, type: d.type, status: d.status, number: d.number, supplierRef: d.supplier_ref, issueDate: d.issue_date, dueDate: d.due_date, expectedDate: d.expected_date,
         currency: d.currency, notes: d.notes, validatedAt: d.validated_at, sourceOrderId: d.source_order_id, warehouseId: d.warehouse_id,
         siteId: d.site_id, siteName: (await trx.selectFrom('site').select('name').where('id', '=', d.site_id).executeTakeFirst())?.name ?? null,
         supplier: d.status === 'draft' ? contact : { ...contact, ...(d.supplier as object) }, contact,
@@ -119,8 +128,9 @@ export class PurchasesService {
         remaining: d.type === 'invoice' && d.status !== 'draft' ? remainingOf(d) : 0, vatBreakdown, related,
         lines: lines.map((l) => ({ id: l.id, productId: l.product_id, description: l.description, quantity: Number(l.quantity), unit: l.unit,
           unitPrice: Number(l.unit_price), discountPct: Number(l.discount_pct), discountAmount: Number(l.discount_amount), vatRate: Number(l.vat_rate), totalHt: Number(l.total_ht), totalVat: Number(l.total_vat), unitFactor: Number(l.unit_factor), lotNumber: l.lot_number, expiryDate: l.expiry_date,
-          discount: Math.max(0, Math.round(Number(l.quantity) * Number(l.unit_price)) - Number(l.total_ht)) })),
-        payments: payments.map((p) => ({ ...p, amount: Number(p.amount) })),
+          discount: Math.max(0, Math.round(Number(l.quantity) * Number(l.unit_price)) - Number(l.total_ht)), fx: fxLineView(l) })),
+        payments: payments.map(({ fx_amount, fx_rate, fx_difference, ...p }) => ({ ...p, amount: Number(p.amount),
+          fx: fx_amount === null ? null : { amount: Number(fx_amount), rate: Number(fx_rate), difference: Number(fx_difference) } })),
       };
     });
   }
@@ -140,14 +150,15 @@ export class PurchasesService {
     if (input.issueDate && input.issueDate > today()) throw badRequest('La date du document ne peut pas être dans le futur.', undefined, 'future_date');
     const id = await this.db.tenant(t.ctx, async (trx) => {
       await this.supplier(trx, input.contactId);
+      const fx = await resolveFx(trx, t, input, input.issueDate ?? today());
       const d = await trx.insertInto('purchase_document').values({
-        company_id: t.companyId, type, contact_id: input.contactId, issue_date: input.issueDate ?? today(), notes: input.notes ?? null, number: null,
+        company_id: t.companyId, type, contact_id: input.contactId, issue_date: input.issueDate ?? today(), currency: fx.currency, fx_rate: fx.rate, notes: input.notes ?? null, number: null,
         supplier_ref: type === 'invoice' ? input.supplierRef ?? null : null, due_date: type === 'invoice' ? input.dueDate ?? null : null,
         expected_date: type === 'order' ? input.expectedDate ?? null : null, source_order_id: null, validated_by: null, created_by: t.ctx.userId,
         ...(await this.placement(trx, t, input.warehouseId)),
       }).returning('id').executeTakeFirstOrThrow();
-      const totals = await this.writeLines(trx, t, d.id, input.lines);
-      await trx.updateTable('purchase_document').set({ total_ht: totals.ht, total_vat: totals.vat, total_ttc: totals.ttc }).where('id', '=', d.id).execute();
+      const totals = await this.writeLines(trx, t, d.id, input.lines, fx.rate);
+      await trx.updateTable('purchase_document').set(totals.doc).where('id', '=', d.id).execute();
       await this.audit.tenant(trx, t.ctx, { action: `purchase_${type}.created`, entityType: 'purchase_document', entityId: d.id, data: { totalTtc: totals.ttc } });
       return d.id;
     });
@@ -172,9 +183,14 @@ export class PurchasesService {
         if (w && w.site_id !== d.site_id) throw badRequest("Cet entrepôt appartient à un autre site que le document.", undefined, 'warehouse_other_site');
         patch.warehouse_id = w?.id ?? null;
       }
+      // Changer de devise ou de cours recalcule les lignes : elles doivent accompagner la modification.
+      const fx = await resolveFx(trx, t, input, (patch.issue_date as string | undefined) ?? d.issue_date, d);
+      if ((fx.currency !== d.currency || (fx.rate ?? null) !== (d.fx_rate === null ? null : Number(d.fx_rate))) && !input.lines) {
+        throw badRequest('Envoyez les lignes avec le changement de devise ou de cours.', undefined, 'lines_required');
+      }
       if (input.lines) {
-        const totals = await this.writeLines(trx, t, id, input.lines);
-        Object.assign(patch, { total_ht: totals.ht, total_vat: totals.vat, total_ttc: totals.ttc });
+        const totals = await this.writeLines(trx, t, id, input.lines, fx.rate);
+        Object.assign(patch, { currency: fx.currency, ...totals.doc });
       }
       if (Object.keys(patch).length) await trx.updateTable('purchase_document').set(patch).where('id', '=', id).execute();
       await this.audit.tenant(trx, t.ctx, { action: `purchase_${d.type}.updated`, entityType: 'purchase_document', entityId: id, data: { fields: Object.keys(patch) } });
@@ -260,6 +276,7 @@ export class PurchasesService {
       const inv = await trx.insertInto('purchase_document').values({
         company_id: t.companyId, type: 'invoice', contact_id: o.contact_id, issue_date: today(), notes: o.notes, source_order_id: o.id, warehouse_id: o.warehouse_id, site_id: o.site_id,
         total_ht: o.total_ht, total_vat: o.total_vat, total_ttc: o.total_ttc, number: null, supplier_ref: null, due_date: null, expected_date: null, validated_by: null, created_by: t.ctx.userId,
+        ...fxCopy(o),
       }).returning('id').executeTakeFirstOrThrow();
       const lines = await trx.selectFrom('purchase_document_line').selectAll().where('document_id', '=', o.id).orderBy('position').execute();
       await trx.insertInto('purchase_document_line').values(lines.map(({ id: _id, document_id: _d, ...l }) => ({ ...l, document_id: inv.id }))).execute();
@@ -270,22 +287,24 @@ export class PurchasesService {
     return this.get(t, invoiceId);
   }
 
-  async addPayment(t: TenantInfo, id: string, p: { amount: number; paidOn?: string; method: PaymentMethod; reference?: string | null; accountId?: string | null }) {
+  async addPayment(t: TenantInfo, id: string, p: PaymentAmounts & { paidOn?: string; method: PaymentMethod; reference?: string | null; accountId?: string | null }) {
     await this.db.tenant(t.ctx, async (trx) => {
       const d = await this.doc(trx, id, true);
       if (d.type !== 'invoice' || !OPEN.includes(d.status)) throw conflict("Un règlement s'enregistre sur une facture fournisseur validée et non soldée.", 'invalid_state');
-      const remaining = remainingOf(d);
-      if (p.amount > remaining) throw badRequest(`Le montant dépasse le reste à payer (${remaining.toLocaleString('fr-FR')} FCFA).`, undefined, 'amount_too_high');
       const paidOn = p.paidOn ?? today();
       if (paidOn > today()) throw badRequest('La date du règlement ne peut pas être dans le futur.', undefined, 'future_date');
+      // En devise : francs CFA versés au cours du jour, part soldée au cours de la facture, écart de change en 676 / 776.
+      const { amount, booked, fx } = await paymentAmounts(trx, d, p, remainingOf(d), paidOn);
       const account = await this.treasury.resolveAccount(trx, p.accountId, p.method, d.site_id);
-      const pay = await trx.insertInto('purchase_payment').values({ company_id: t.companyId, document_id: id, amount: p.amount, paid_on: paidOn, method: p.method, reference: p.reference ?? null, created_by: t.ctx.userId })
-        .returning('id').executeTakeFirstOrThrow();
-      await this.treasury.record(trx, t, { accountId: account.id, date: paidOn, direction: 'out', amount: p.amount, category: 'supplier_payment', label: `Règlement ${d.number}${d.supplier_ref ? ` (réf. ${d.supplier_ref})` : ''}`,
-        contactId: d.contact_id, sourceType: 'purchase_payment', sourceId: pay.id, reference: p.reference });
-      const paid = Number(d.paid_amount) + p.amount;
-      await trx.updateTable('purchase_document').set({ paid_amount: paid, status: paid >= Number(d.total_ttc) ? 'paid' : 'partially_paid' }).where('id', '=', id).execute();
-      await this.audit.tenant(trx, t.ctx, { action: 'purchase_invoice.payment_recorded', entityType: 'purchase_document', entityId: id, data: { number: d.number, amount: p.amount, method: p.method } });
+      const pay = await trx.insertInto('purchase_payment').values({ company_id: t.companyId, document_id: id, amount, paid_on: paidOn, method: p.method, reference: p.reference ?? null, created_by: t.ctx.userId,
+        fx_amount: fx?.amount ?? null, fx_rate: fx?.rate ?? null, fx_difference: fx?.difference ?? 0 }).returning('id').executeTakeFirstOrThrow();
+      await this.treasury.record(trx, t, { accountId: account.id, date: paidOn, direction: 'out', amount, category: 'supplier_payment',
+        label: `Règlement ${d.number}${d.supplier_ref ? ` (réf. ${d.supplier_ref})` : ''}${fx ? ` (${fx.amount.toLocaleString('fr-FR')} ${d.currency})` : ''}`,
+        contactId: d.contact_id, sourceType: 'purchase_payment', sourceId: pay.id, reference: p.reference, fxDifference: fx?.difference });
+      const paid = Number(d.paid_amount) + booked;
+      await trx.updateTable('purchase_document').set({ paid_amount: paid, status: paid >= Number(d.total_ttc) ? 'paid' : 'partially_paid',
+        ...(fx ? { fx_paid_amount: round2(Number(d.fx_paid_amount) + fx.amount) } : {}) }).where('id', '=', id).execute();
+      await this.audit.tenant(trx, t.ctx, { action: 'purchase_invoice.payment_recorded', entityType: 'purchase_document', entityId: id, data: { number: d.number, amount, method: p.method, ...(fx ? { currency: d.currency, fxAmount: fx.amount, fxRate: fx.rate, fxDifference: fx.difference } : {}) } });
     });
     return this.get(t, id);
   }

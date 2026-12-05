@@ -7,6 +7,7 @@ import { date, money, PAYMENT_METHODS, paymentMethods, PURCHASE_LABEL, PURCHASE_
 import { useSession } from '@/components/session';
 import { SalesEditor } from '@/components/sales-editor';
 import { Alert, Field, PaidRows, Pill, useAction } from '@/components/ui';
+import { FxNote, FxPaymentDetail, FxPaymentFields, presented } from '@/components/fx';
 import { AccountSelect } from '@/components/account-select';
 
 export default function PurchaseDocumentPage() {
@@ -26,6 +27,8 @@ export default function PurchaseDocumentPage() {
 
   if (!doc) return <Alert>{error || null}</Alert>;
   const type = doc.type as 'order' | 'invoice';
+  // Document en devise : affiché dans sa devise, avec la contre-valeur en FCFA.
+  const v = presented(doc);
   const isInvoice = type === 'invoice';
   const isOpen = isInvoice && ['to_pay', 'partially_paid'].includes(doc.status);
   const listHref = isInvoice ? '/app/achats/factures' : '/app/achats/commandes';
@@ -56,7 +59,7 @@ export default function PurchaseDocumentPage() {
           {type === 'order' && doc.status === 'sent' && writable && can('purchases.cancel') && <button className="btn" disabled={busy} onClick={() => act('cancel', 'Annuler ce bon de commande ?')}>Annuler la commande</button>}
           {type === 'order' && doc.status === 'sent' && writable && can('purchases.create') && <button className="btn primary" disabled={busy} onClick={() => act('convert')}>Saisir la facture reçue</button>}
           {isOpen && writable && can('cash.create') &&
-            <button className="btn primary" onClick={() => setPay({ amount: doc.remaining, method: bank ? 'bank_transfer' : 'cash', paidOn: new Date().toISOString().slice(0, 10), reference: '' })}>Enregistrer un règlement</button>}
+            <button className="btn primary" onClick={() => setPay({ amount: doc.remaining, ...(doc.fx ? { fxAmount: doc.fx.remaining } : {}), method: bank ? 'bank_transfer' : 'cash', paidOn: new Date().toISOString().slice(0, 10), reference: '' })}>Enregistrer un règlement</button>}
           {doc.status !== 'draft' && <button className="btn" onClick={() => window.print()}>Imprimer / PDF</button>}
         </div>
       </div>
@@ -91,17 +94,18 @@ export default function PurchaseDocumentPage() {
               <div className="small">{[doc.supplier.taxId && `NCC ${doc.supplier.taxId}`, doc.supplier.rccm && `RCCM ${doc.supplier.rccm}`].filter(Boolean).join(' · ')}</div></div>
             <div className="table-wrap"><table>
               <thead><tr><th>Désignation</th><th className="n">Qté</th><th className="n">Prix unit. HT</th><th className="n">Remise</th><th className="n">TVA</th><th className="n">Total HT</th></tr></thead>
-              <tbody>{doc.lines.map((l: any) => (
-                <tr key={l.id}><td>{l.description}{l.lotNumber && <div className="small muted">Lot {l.lotNumber}{l.expiryDate && ` · péremption ${date(l.expiryDate)}`}</div>}</td><td className="n">{l.quantity.toLocaleString('fr-FR')}{l.unit ? ` ${l.unit}` : ''}</td><td className="n">{money(l.unitPrice)}</td>
-                  <td className="n">{l.discount > 0 ? <>{money(l.discount)}{l.discountPct ? <div className="small muted">{l.discountPct} %</div> : null}</> : '—'}</td><td className="n">{l.vatRate} %</td><td className="n">{money(l.totalHt)}</td></tr>))}</tbody>
+              <tbody>{v.doc.lines.map((l: any) => (
+                <tr key={l.id}><td>{l.description}{l.lotNumber && <div className="small muted">Lot {l.lotNumber}{l.expiryDate && ` · péremption ${date(l.expiryDate)}`}</div>}</td><td className="n">{l.quantity.toLocaleString('fr-FR')}{l.unit ? ` ${l.unit}` : ''}</td><td className="n">{v.fmt(l.unitPrice)}</td>
+                  <td className="n">{l.discount > 0 ? <>{v.fmt(l.discount)}{l.discountPct ? <div className="small muted">{l.discountPct} %</div> : null}</> : '—'}</td><td className="n">{l.vatRate} %</td><td className="n">{v.fmt(l.totalHt)}</td></tr>))}</tbody>
             </table></div>
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <table className="vat"><thead><tr><th>Taux</th><th className="n">Base HT</th><th className="n">TVA</th></tr></thead>
-                <tbody>{doc.vatBreakdown.map((v: any) => <tr key={v.rate}><td>{v.rate} %</td><td className="n">{money(v.base)}</td><td className="n">{money(v.vat)}</td></tr>)}</tbody></table>
-              <dl className="totals">{doc.lines.some((l: any) => l.discount > 0) && <><dt>Remises accordées</dt><dd>− {money(doc.lines.reduce((x: number, l: any) => x + (l.discount ?? 0), 0))}</dd></>}<dt>Total HT</dt><dd>{money(doc.totalHt)}</dd><dt>TVA</dt><dd>{money(doc.totalVat)}</dd><dt className="grand">Total TTC</dt><dd className="grand">{money(doc.totalTtc)}</dd>
-                {isInvoice && <PaidRows payments={doc.payments} />}
-                {isInvoice && doc.paidAmount > 0 && <><dt className="grand">Reste à payer</dt><dd className="grand">{money(doc.remaining)}</dd></>}</dl>
+                <tbody>{v.doc.vatBreakdown.map((r: any) => <tr key={r.rate}><td>{r.rate} %</td><td className="n">{v.fmt(r.base)}</td><td className="n">{v.fmt(r.vat)}</td></tr>)}</tbody></table>
+              <dl className="totals">{v.doc.lines.some((l: any) => l.discount > 0) && <><dt>Remises accordées</dt><dd>− {v.fmt(v.doc.lines.reduce((x: number, l: any) => x + (l.discount ?? 0), 0))}</dd></>}<dt>Total HT</dt><dd>{v.fmt(v.doc.totalHt)}</dd><dt>TVA</dt><dd>{v.fmt(v.doc.totalVat)}</dd><dt className="grand">Total TTC</dt><dd className="grand">{v.fmt(v.doc.totalTtc)}</dd>
+                {isInvoice && <PaidRows payments={v.doc.payments} fmt={v.fmt} />}
+                {isInvoice && v.doc.paidAmount > 0 && <><dt className="grand">Reste à payer</dt><dd className="grand">{v.fmt(v.doc.remaining)}</dd></>}</dl>
             </div>
+            <FxNote doc={doc} />
             {doc.notes && <p className="small" style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{doc.notes}</p>}
           </article>
         )}
@@ -109,7 +113,7 @@ export default function PurchaseDocumentPage() {
       {isInvoice && doc.payments.length > 0 && (
         <div className="card no-print"><header><h2>Règlements</h2></header>
           <div className="table-wrap"><table><tbody>{doc.payments.map((p: any) => (
-            <tr key={p.id}><td>{date(p.paidOn)}</td><td>{PAYMENT_METHODS[p.method]}{p.accountName && <div className="small muted">{p.accountName}</div>}</td><td className="small muted">{p.reference}</td><td className="n">{money(p.amount)}</td></tr>))}</tbody></table></div>
+            <tr key={p.id}><td>{date(p.paidOn)}</td><td>{PAYMENT_METHODS[p.method]}{p.accountName && <div className="small muted">{p.accountName}</div>}</td><td className="small muted">{p.reference}</td><td className="n">{money(p.amount)}{doc.fx && <FxPaymentDetail p={p} currency={doc.fx.currency} />}</td></tr>))}</tbody></table></div>
         </div>
       )}
 
@@ -117,12 +121,16 @@ export default function PurchaseDocumentPage() {
         <div className="modal-back" onClick={() => setPay(null)}>
           <form className="modal" style={{ width: 'min(460px, 100%)' }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => {
             e.preventDefault();
-            run(async () => { setDoc(await api(`/company/purchases/documents/${id}/payments`, { body: { ...pay, amount: Number(pay.amount), reference: pay.reference || null, accountId: pay.accountId || null } })); setPay(null); });
+            const { amount, fxAmount, fxRate, fixed, ...rest } = pay;
+            const sums = doc.fx ? { fxAmount: Number(fxAmount), ...(fixed ? {} : { fxRate: Number(fxRate) }) } : { amount: Number(amount) };
+            run(async () => { setDoc(await api(`/company/purchases/documents/${id}/payments`, { body: { ...rest, ...sums, reference: pay.reference || null, accountId: pay.accountId || null } })); setPay(null); });
           }}>
             <h2>Règlement — {doc.number}</h2>
-            <p className="small muted" style={{ margin: 0 }}>{doc.supplier.name} · reste à payer : <b>{money(doc.remaining)}</b></p>
+            <p className="small muted" style={{ margin: 0 }}>{doc.supplier.name} · reste à payer : <b>{v.fmt(v.doc.remaining)}</b>{doc.fx && ` (${money(doc.remaining)} au cours de la facture)`}</p>
             <Alert>{error}</Alert>
-            <Field label="Montant (FCFA)" type="number" min={1} max={doc.remaining} required value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} />
+            {doc.fx
+              ? <FxPaymentFields doc={doc} pay={pay} setPay={setPay} side="supplier" />
+              : <Field label="Montant (FCFA)" type="number" min={1} max={doc.remaining} required value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} />}
             <label className="field">Mode de paiement
               <select className="input" value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })}>{paymentMethods(ctx?.entitlements.modules ?? []).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
             </label>

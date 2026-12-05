@@ -1403,3 +1403,12 @@ table.analytic th:last-child, table.analytic td:last-child { background: var(--s
 .seg-current { background: var(--ok); } .seg-d30 { background: #e6c14d; } .seg-d60 { background: #e8954a; } .seg-d90 { background: #d9634a; } .seg-older { background: var(--crit); }
 .aging-table { width: 100%; } .aging-table td { padding: 4px 6px; } .aging-table td.n { white-space: nowrap; }
 .aging-table i.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+
+/* Multi-devises : cours de change, écarts de conversion, règlements en devise */
+.fx-rates, .fx-reval { display: grid; gap: 16px; min-width: 0; }
+.fx-rate-form { align-items: flex-end; gap: 12px; margin-top: 12px; }
+.fx-rate-form .field { min-width: 160px; }
+.fx-totals { margin-left: auto; }
+.fx-totals .neg, .modal .neg { color: var(--crit); }
+.fx-totals .pos, .modal .pos { color: var(--ok); }
+.fx-note { border-top: 1px dashed var(--line); padding-top: 8px; }

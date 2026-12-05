@@ -14,8 +14,16 @@ const type = z.enum(['quote', 'order', 'invoice'], { message: 'Type de document 
 const anyType = z.enum(['quote', 'order', 'invoice', 'credit_note'], { message: 'Type de document : devis, bon de commande, facture ou avoir' });
 
 /** Paiement reçu ou versé : le compte de trésorerie est facultatif (compte par défaut du mode de paiement). */
+/** Devise d'un document (multi-devises) et cours en francs CFA pour une unité. */
+export const FxFields = {
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, { message: 'Devise invalide' }).optional(),
+  fxRate: z.coerce.number().positive({ message: 'Le cours doit être positif' }).max(1e7).transform((v) => Math.round(v * 1e6) / 1e6).nullable().optional(),
+};
 export const PaymentSchema = z.object({
-  amount: z.coerce.number().positive({ message: 'Le montant doit être positif' }).max(1e13).transform((v) => Math.round(v)),
+  /** Montant en francs CFA ; pour une facture en devise, montant dans la devise (fxAmount) et cours du jour (fxRate). */
+  amount: z.coerce.number().positive({ message: 'Le montant doit être positif' }).max(1e13).transform((v) => Math.round(v)).optional(),
+  fxAmount: z.coerce.number().positive({ message: 'Le montant doit être positif' }).max(1e13).transform((v) => Math.round(v * 100) / 100).optional(),
+  fxRate: z.coerce.number().positive({ message: 'Le cours doit être positif' }).max(1e7).transform((v) => Math.round(v * 1e6) / 1e6).optional(),
   paidOn: isoDate.optional(),
   method: z.enum(['cash', 'mobile_money', 'bank_transfer', 'cheque', 'card'], { message: 'Mode de paiement invalide' }),
   reference: z.string().trim().max(100).transform((v) => v || null).nullable().optional(),
@@ -50,6 +58,7 @@ const DocSchema = z.object({
   notes: z.string().trim().max(2000).transform((v) => v || null).nullable().optional(),
   warehouseId: z.string().uuid({ message: 'Entrepôt introuvable' }).nullable().optional(),
   restock: z.boolean().optional(),
+  ...FxFields,
   lines: z.array(LineSchema).min(1, { message: 'Ajoutez au moins une ligne' }).max(200),
 }).strict();
 

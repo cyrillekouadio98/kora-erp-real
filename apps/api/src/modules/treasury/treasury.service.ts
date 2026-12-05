@@ -22,6 +22,8 @@ export interface MovementInput {
   contactId?: string | null; sourceType: MovementSource; sourceId?: string | null; transferId?: string | null; reversalOf?: string | null; reference?: string | null;
   /** Contrepartie comptable imposée (constitution) au lieu de celle de la catégorie. */
   counterpart?: string | null;
+  /** Règlement en devise : francs CFA reçus ou versés − part soldée de la facture (gain ou perte de change). */
+  fxDifference?: number | null;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -84,7 +86,7 @@ export class TreasuryService {
     const row = await trx.insertInto('treasury_movement').values({
       company_id: t.companyId, account_id: a.id, date: m.date, direction: m.direction, amount: m.amount, category: m.category, label: m.label,
       contact_id: m.contactId ?? null, source_type: m.sourceType, source_id: m.sourceId ?? null, transfer_id: m.transferId ?? null,
-      reversal_of: m.reversalOf ?? null, reversed_by: null, reference: m.reference ?? null, counterpart_code: m.counterpart ?? null, created_by: t.ctx.userId,
+      reversal_of: m.reversalOf ?? null, reversed_by: null, reference: m.reference ?? null, counterpart_code: m.counterpart ?? null, fx_difference: m.fxDifference ?? 0, created_by: t.ctx.userId,
     }).returning(['id']).executeTakeFirstOrThrow();
     await this.accounting.postMovement(trx, t, row.id);
     return row;

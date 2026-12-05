@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Tariff, tariffPrice } from '@/lib/pricing';
 import Link from 'next/link';
 import { api } from '@/lib/api';
-import { DOC_LABEL, money, PURCHASE_LABEL, VAT_RATES } from '@/lib/format';
+import { DOC_LABEL, fxMoney, fxRate as fxRateLabel, money, PURCHASE_LABEL, VAT_RATES } from '@/lib/format';
 import { Alert, Field, useAction } from '@/components/ui';
 import { useSession } from '@/components/session';
 
@@ -14,11 +14,14 @@ const toLine = (l: any): Line => ({ productId: l.productId ?? null, description:
 /** Remise saisie en FCFA plutôt qu'en % (ligne déjà enregistrée avec un montant, ou choix de l'utilisateur). */
 const inAmount = (l: Line) => Number(l.discountAmount || 0) > 0 || (l as any).mode === 'amount';
 
-/** Même règle que l'API : chaque ligne arrondie au franc, puis additionnée. */
-function lineTotals(l: Line) {
-  const ht = Math.max(0, Math.round(Number(l.quantity || 0) * Number(l.unitPrice || 0) * (1 - Number(l.discountPct || 0) / 100) - Number(l.discountAmount || 0)));
-  return { ht, vat: Math.round((ht * l.vatRate) / 100) };
+/** Même règle que l'API : chaque ligne arrondie au franc (au centime pour une devise), puis additionnée. */
+function lineTotals(l: Line, fx = false) {
+  const r = fx ? (n: number) => Math.round(n * 100) / 100 : Math.round;
+  const ht = Math.max(0, r(Number(l.quantity || 0) * Number(l.unitPrice || 0) * (1 - Number(l.discountPct || 0) / 100) - Number(l.discountAmount || 0)));
+  return { ht, vat: r((ht * l.vatRate) / 100) };
 }
+/** Ligne d'un document en devise : prix et remise repris dans la devise. */
+const fromDoc = (l: any) => toLine(l.fx ? { ...l, unitPrice: l.fx.unitPrice, discountAmount: l.fx.discountAmount } : l);
 
 /** Ce qui distingue la saisie d'un document de vente de celle d'un document d'achat. */
 const SCOPES = {
@@ -54,7 +57,22 @@ export function SalesEditor({ type, doc, onSaved, onDirtyChange, scope = 'sales'
   const [supplierRef, setSupplierRef] = useState<string>(doc?.supplierRef ?? '');
   const [customerRef, setCustomerRef] = useState<string>(doc?.customerRef ?? '');
   const [issueDate, setIssueDate] = useState<string>(doc?.issueDate ?? today());
-  const [lines, setLines] = useState<Line[]>(doc?.lines?.length ? doc.lines.map(toLine) : [{ ...EMPTY_LINE }]);
+  const [lines, setLines] = useState<Line[]>(doc?.lines?.length ? doc.lines.map(fromDoc) : [{ ...EMPTY_LINE }]);
+  // Multi-devises : devise du document et cours (francs CFA pour une unité) ; les prix se saisissent dans la devise.
+  const fxOn = has('multi_currency') || (doc?.currency ?? 'XOF') !== 'XOF';
+  const [currency, setCurrency] = useState<string>(doc?.currency ?? 'XOF');
+  const [rate, setRate] = useState<string>(doc?.fx?.rate ? String(doc.fx.rate) : '');
+  const [currencies, setCurrencies] = useState<any[]>([]);
+  useEffect(() => { if (fxOn) api<any>('/company/fx/rates').then((r) => setCurrencies(r.currencies), () => {}); }, [fxOn]);
+  const isFx = currency !== 'XOF';
+  const fixedRate = currencies.find((c) => c.code === currency)?.fixed;
+  const fmt = (n: number) => (isFx ? fxMoney(n, currency) : money(n));
+  const pickCurrency = (c: string) => {
+    setDirty(true); setCurrency(c);
+    if (c === 'XOF') return setRate('');
+    // Cours proposé : parité fixe ou dernier cours enregistré à la date du document.
+    api<any>(`/company/fx/rate?currency=${c}&date=${issueDate}`).then((r) => setRate(r.rate ? String(r.rate) : ''), () => setRate(''));
+  };
   const [restock, setRestock] = useState<boolean>(doc?.restock ?? true);
   const [dirty, setDirty] = useState(false);
   const { busy, error, run } = useAction();
@@ -82,8 +100,10 @@ export function SalesEditor({ type, doc, onSaved, onDirtyChange, scope = 'sales'
     const u = unitId ? p.units?.find((x: any) => x.id === unitId) : null;
     return u ? (scope === 'purchases' ? u.purchasePrice : u.salePrice) ?? Math.round(cfg.price(p) * u.factor) : cfg.price(p);
   };
+  // Prix catalogue en FCFA, converti au cours pour un document en devise.
+  const inCurrency = (xof: number) => (isFx && Number(rate) > 0 ? Math.round((xof / Number(rate)) * 100) / 100 : xof);
   const autoPrice = (p: any, unitId: string, quantity: number, tr: Tariff | null = tariff) =>
-    scope === 'sales' ? tariffPrice(tr, p.id, unitId || null, quantity || 1, catalogueOf(p, unitId)) : catalogueOf(p, unitId);
+    inCurrency(scope === 'sales' ? tariffPrice(tr, p.id, unitId || null, quantity || 1, catalogueOf(p, unitId)) : catalogueOf(p, unitId));
   useEffect(() => {
     if (scope !== 'sales' || !has('price_lists')) return;
     const load = contactId ? api<any>(`/company/price-lists/for-contact/${contactId}`).then((r) => r.tariff as Tariff | null, () => null) : Promise.resolve(null);
@@ -119,9 +139,10 @@ export function SalesEditor({ type, doc, onSaved, onDirtyChange, scope = 'sales'
     const keep = p && Number(l.unitPrice) === autoPrice(p, l.unitId, Number(l.quantity));
     setLine(i, { quantity, ...(keep ? { unitPrice: autoPrice(p, l.unitId, Number(quantity)) } : {}) });
   };
-  const totals = lines.map(lineTotals);
-  const ht = totals.reduce((s, t) => s + t.ht, 0);
-  const vat = totals.reduce((s, t) => s + t.vat, 0);
+  const totals = lines.map((l) => lineTotals(l, isFx));
+  const r2 = (n: number) => (isFx ? Math.round(n * 100) / 100 : n);
+  const ht = r2(totals.reduce((s, t) => s + t.ht, 0));
+  const vat = r2(totals.reduce((s, t) => s + t.vat, 0));
 
   const save = () => run(async () => {
     const body: any = {
@@ -132,6 +153,7 @@ export function SalesEditor({ type, doc, onSaved, onDirtyChange, scope = 'sales'
       ...(isCredit ? { restock } : {}),
       ...(isSalesOrder ? { customerRef: customerRef || null } : {}),
       ...(showWarehouse ? { warehouseId: warehouseId || null } : {}),
+      ...(fxOn ? { currency, ...(isFx && !fixedRate ? { fxRate: Number(rate) || null } : {}) } : {}),
     };
     const saved = doc ? await api(`${cfg.base}/${doc.id}`, { method: 'PATCH', body }) : await api(cfg.base, { body: { ...body, type } });
     setDirty(false);
@@ -166,6 +188,19 @@ export function SalesEditor({ type, doc, onSaved, onDirtyChange, scope = 'sales'
             {warehouses.map((w) => <option key={w.id} value={w.isDefault ? '' : w.id}>{w.code} · {w.name}{w.isDefault ? ' (par défaut)' : ''}</option>)}
           </select>
         </label>}
+        {fxOn && <label className="field">Devise
+          <select className="input" value={currency} disabled={isCredit} onChange={(e) => pickCurrency(e.target.value)}>
+            <option value="XOF">Franc CFA (FCFA)</option>
+            {currencies.map((c) => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}
+          </select>
+          {isFx && <span className="small muted" style={{ fontWeight: 400 }}>Prix saisis en {currency} ; la comptabilité reçoit les montants en FCFA au cours du document.</span>}
+        </label>}
+        {isFx && (fixedRate
+          ? <div className="field">Cours<div className="small muted" style={{ fontWeight: 400, paddingTop: 8 }}>Parité fixe : {fxRateLabel(currencies.find((c) => c.code === currency).rate, currency)}</div></div>
+          : <label className="field">Cours (FCFA pour 1 {currency})
+            <input className="input" type="number" min="0" step="any" required disabled={isCredit} value={rate} onChange={(e) => setRate(e.target.value)} placeholder="Ex. 605,25" />
+            {!rate && <span className="small muted" style={{ fontWeight: 400 }}>Aucun cours enregistré à cette date : saisissez celui du jour.</span>}
+          </label>)}
         {limitKey && <label className="field">{limitLabel}
           <input className="input" type="date" value={limitDate} onChange={(e) => setLimitDate(e.target.value)} />
         </label>}
@@ -192,14 +227,14 @@ export function SalesEditor({ type, doc, onSaved, onDirtyChange, scope = 'sales'
               <td><input className="input n" type="number" min="0" step="any" required value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} aria-label={`Prix ligne ${i + 1}`} style={{ width: 120 }} /></td>
               <td><div className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
                 {inAmount(l)
-                  ? <input className="input n" type="number" min="0" step="any" value={l.discountAmount} onChange={(e) => setLine(i, { discountAmount: e.target.value })} aria-label={`Remise ligne ${i + 1} en FCFA`} style={{ width: 100 }} />
+                  ? <input className="input n" type="number" min="0" step="any" value={l.discountAmount} onChange={(e) => setLine(i, { discountAmount: e.target.value })} aria-label={`Remise ligne ${i + 1} en ${isFx ? currency : 'FCFA'}`} style={{ width: 100 }} />
                   : <input className="input n" type="number" min="0" max="100" step="any" value={l.discountPct} onChange={(e) => setLine(i, { discountPct: e.target.value })} aria-label={`Remise ligne ${i + 1} en %`} style={{ width: 70 }} />}
                 <select className="input" value={inAmount(l) ? 'amount' : 'pct'} aria-label={`Type de remise ligne ${i + 1}`} style={{ minWidth: 76 }}
                   onChange={(e) => setLine(i, e.target.value === 'amount' ? { mode: 'amount', discountPct: 0 } as any : { mode: 'pct', discountAmount: 0 } as any)}>
-                  <option value="pct">%</option><option value="amount">FCFA</option></select>
+                  <option value="pct">%</option><option value="amount">{isFx ? currency : 'FCFA'}</option></select>
               </div></td>
               <td><select className="input" value={l.vatRate} onChange={(e) => setLine(i, { vatRate: Number(e.target.value) })} aria-label={`TVA ligne ${i + 1}`} style={{ minWidth: 78 }}>{VAT_RATES.map((r) => <option key={r} value={r}>{r} %</option>)}</select></td>
-              <td className="n" style={{ whiteSpace: 'nowrap' }}>{money(totals[i].ht)}</td>
+              <td className="n" style={{ whiteSpace: 'nowrap' }}>{fmt(totals[i].ht)}</td>
               <td>{lines.length > 1 && <button type="button" className="btn sm danger" onClick={() => editLines(lines.filter((_, j) => j !== i))} aria-label={`Supprimer la ligne ${i + 1}`}>✕</button>}</td>
             </tr>
           ))}
@@ -207,7 +242,8 @@ export function SalesEditor({ type, doc, onSaved, onDirtyChange, scope = 'sales'
       </table></div>
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <button type="button" className="btn" onClick={() => editLines([...lines, { ...EMPTY_LINE }])}>+ Ajouter une ligne</button>
-        <dl className="totals"><dt>Total HT</dt><dd>{money(ht)}</dd><dt>TVA</dt><dd>{money(vat)}</dd><dt className="grand">Total TTC</dt><dd className="grand">{money(ht + vat)}</dd></dl>
+        <dl className="totals"><dt>Total HT</dt><dd>{fmt(ht)}</dd><dt>TVA</dt><dd>{fmt(vat)}</dd><dt className="grand">Total TTC</dt><dd className="grand">{fmt(r2(ht + vat))}</dd>
+          {isFx && Number(rate) > 0 && <><dt className="small muted">Soit environ</dt><dd className="small muted">{money((ht + vat) * Number(rate))}</dd></>}</dl>
       </div>
       {isCredit && <label className="row small"><input type="checkbox" checked={restock} onChange={(e) => setRestock(e.target.checked)} />
         Les marchandises de cet avoir reviennent en stock (décochez pour une simple remise de prix)</label>}

@@ -1,5 +1,11 @@
 const nf = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
 export const money = (n: number, currency = 'XOF') => `${nf.format(Math.round(n))} ${currency === 'XOF' ? 'FCFA' : currency}`;
+/** Montant en devise étrangère (multi-devises) : au centime, suivi du code de la devise. */
+export const fxMoney = (n: number, currency: string) => `${n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+/** Cours de change : francs CFA pour une unité de devise. */
+export const fxRate = (rate: number, currency: string) => `1 ${currency} = ${rate.toLocaleString('fr-FR', { maximumFractionDigits: 6 })} FCFA`;
+/** Montant affiché dans la devise du document : en devise s'il en a une, sinon en FCFA. */
+export const docMoney = (n: number, fx?: { currency: string } | null) => (fx ? fxMoney(n, fx.currency) : money(n));
 export const date = (v?: string | null) => (v ? new Date(v).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 export const dateTime = (v?: string | null) => (v ? new Date(v).toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 
@@ -208,10 +214,10 @@ export const LEAVE_STATUS: Record<string, [string, 'ok' | 'warn' | 'crit' | 'mut
 };
 
 /** Mention apposée sur une facture émise selon ses encaissements : « Payée » ou « Partiellement réglée ». */
-export function paymentStamp(doc: { type: string; status: string; paidAmount: number; remaining: number; lastPaidOn?: string | null }) {
+export function paymentStamp(doc: { type: string; status: string; paidAmount: number; remaining: number; lastPaidOn?: string | null }, fmt: (n: number) => string = (n) => money(n)) {
   if (doc.type !== 'invoice') return null;
   if (doc.status === 'paid') return { tone: 'ok', label: 'Payée', detail: doc.lastPaidOn ? `le ${date(doc.lastPaidOn)}` : null };
-  if (doc.status === 'partially_paid' && doc.paidAmount > 0) return { tone: 'warn', label: 'Partiellement réglée', detail: `${money(doc.paidAmount)} réglés · reste ${money(doc.remaining)}` };
+  if (doc.status === 'partially_paid' && doc.paidAmount > 0) return { tone: 'warn', label: 'Partiellement réglée', detail: `${fmt(doc.paidAmount)} réglés · reste ${fmt(doc.remaining)}` };
   return null;
 }
 
