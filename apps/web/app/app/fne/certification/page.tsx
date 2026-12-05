@@ -1,5 +1,6 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { date, dateTime, money } from '@/lib/format';
@@ -14,10 +15,17 @@ type Result = { id: string; number: string; ok: boolean; message: string };
  * FNE — Certification : factures et avoirs émis en attente, certifiés un par un ou en masse, et pièces déjà certifiées.
  * En masse, les factures passent avant les avoirs (un avoir s'appuie sur sa facture certifiée) ; chaque pièce consomme un sticker.
  */
-export default function FneCertificationPage() {
+export default function FneCertificationPage() { return <Suspense><FneCertification /></Suspense>; }
+
+const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/** L'adresse choisit l'onglet et les filtres : ?status=certified&type=invoice&jour=aujourdhui (liens du tableau de bord). */
+function FneCertification() {
   const { has, can, ctx } = useSession();
-  const [status, setStatus] = useState<'pending' | 'certified'>('pending');
-  const [type, setType] = useState('');
+  const sp = useSearchParams();
+  const [status, setStatus] = useState<'pending' | 'certified'>(sp.get('status') === 'certified' ? 'certified' : 'pending');
+  const [type, setType] = useState(['invoice', 'credit_note'].includes(sp.get('type') ?? '') ? sp.get('type')! : '');
+  const [today, setToday] = useState(sp.get('jour') === 'aujourdhui' && sp.get('status') === 'certified');
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<any[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -25,7 +33,7 @@ export default function FneCertificationPage() {
   const [results, setResults] = useState<Result[] | null>(null);
   const { error, run } = useAction();
   const writable = can('sales.validate') && !ctx?.readOnly;
-  const params = new URLSearchParams({ status, ...(type ? { type } : {}), ...(q.trim() ? { q: q.trim() } : {}) }).toString();
+  const params = new URLSearchParams({ status, ...(type ? { type } : {}), ...(q.trim() ? { q: q.trim() } : {}), ...(today && status === 'certified' ? { from: localDay(), to: localDay() } : {}) }).toString();
   const load = useCallback(() => run(async () => { setRows(await api(`/company/fne/documents?${params}`)); setPicked(new Set()); }), [params]); // eslint-disable-line
   useEffect(() => { if (!has('fne')) return; const h = setTimeout(load, 250); return () => clearTimeout(h); }, [load]); // eslint-disable-line
   if (!has('fne')) return <Alert kind="info">La facture normalisée électronique (FNE) n&apos;est pas activée pour votre entreprise.</Alert>;
@@ -65,7 +73,7 @@ export default function FneCertificationPage() {
       <div className="page-head"><div><h1>Certification FNE</h1>
         <p className="small muted" style={{ margin: 0 }}>Les factures et avoirs émis dans Kora, à certifier sur la plateforme FNE de la DGI. Chaque pièce certifiée reçoit son numéro FNE et son QR code, et consomme un sticker.</p></div></div>
       <div className="seg" role="tablist" aria-label="Pièces" style={{ justifySelf: "start" }}>
-        <button type="button" role="tab" aria-pressed={pending} onClick={() => { setStatus('pending'); setResults(null); }}>En attente</button>
+        <button type="button" role="tab" aria-pressed={pending} onClick={() => { setStatus('pending'); setToday(false); setResults(null); }}>En attente</button>
         <button type="button" role="tab" aria-pressed={!pending} onClick={() => { setStatus('certified'); setResults(null); }}>Certifiées</button>
       </div>
       <Alert>{error}</Alert>
@@ -77,6 +85,8 @@ export default function FneCertificationPage() {
         <div style={{ flex: 2, minWidth: 220 }}><Field label="Rechercher" type="search" placeholder={pending ? 'Numéro, client…' : 'Numéro, client, numéro FNE…'} value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <label className="field" style={{ flex: 1, minWidth: 160 }}>Type
           <select className="input" value={type} onChange={(e) => setType(e.target.value)}><option value="">Factures et avoirs</option><option value="invoice">Factures</option><option value="credit_note">Avoirs</option></select></label>
+        {!pending && <label className="field" style={{ flex: 1, minWidth: 160 }}>Certifiées
+          <select className="input" value={today ? 'today' : ''} onChange={(e) => setToday(e.target.value === 'today')}><option value="">Toutes les dates</option><option value="today">Aujourd&apos;hui</option></select></label>}
       </div>
       {selectable && <div className="row fne-bulk">
         <button className="btn primary" disabled={!picked.size} onClick={certifyAll}>⚡ Certifier la sélection{picked.size ? ` (${picked.size})` : ''}</button>
@@ -103,7 +113,7 @@ export default function FneCertificationPage() {
               <td className="n">{r.type === 'credit_note' ? `− ${money(r.totalTtc)}` : money(r.totalTtc)}</td>
             </tr>
           ))}
-          {!rows.length && <tr><td colSpan={9} className="muted">{q || type ? 'Aucune pièce ne correspond à ces critères.' : pending ? 'Aucune pièce en attente : toutes les factures et tous les avoirs émis sont certifiés.' : 'Aucune pièce certifiée pour le moment.'}</td></tr>}
+          {!rows.length && <tr><td colSpan={9} className="muted">{q || type || (today && !pending) ? 'Aucune pièce ne correspond à ces critères.' : pending ? 'Aucune pièce en attente : toutes les factures et tous les avoirs émis sont certifiés.' : 'Aucune pièce certifiée pour le moment.'}</td></tr>}
         </tbody>
       </table></div>}
       {rows && rows.length === 500 && <p className="small muted">Seules les 500 pièces les plus récentes sont affichées : affinez la recherche.</p>}

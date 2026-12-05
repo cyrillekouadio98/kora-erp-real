@@ -15,29 +15,31 @@ const ICONS = {
   rate: <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3l5 6 7.5-1.5L38 15l6.5 4-3 7 3 7-6.5 4-1.5 7.5L29 43l-5 6-5-6-7.5 1.5L10 37l-6.5-4 3-7-3-7L10 15l1.5-7.5L19 9z" fill="currentColor" /><circle cx="24" cy="26" r="11" fill="#fff" /></svg>,
 };
 
-function Tile({ tone, icon, value, label, amount, bar }: { tone: string; icon: keyof typeof ICONS; value: string; label: string; amount?: string; bar: number }) {
+function Tile({ tone, icon, value, label, amount, bar, href, title }: { tone: string; icon: keyof typeof ICONS; value: string; label: string; amount?: string; bar: number; href: string; title: string }) {
   return (
-    <div className={`fne-tile ${tone}`}>
+    <Link href={href} className={`fne-tile ${tone}`} title={title}>
       <span className="fne-tile-ico">{ICONS[icon]}</span>
       <b className="fne-tile-v">{value}</b>
       <span className="fne-tile-l">{label}</span>
       {amount && <span className="fne-tile-a">{amount}</span>}
       <span className="fne-tile-bar" role="presentation"><span style={{ width: `${bar}%` }} /></span>
-    </div>
+    </Link>
   );
 }
 
 function Block({ title, icon, b, credit }: { title: string; icon?: React.ReactNode; b: any; credit?: boolean }) {
   const all = b.certified.amount + b.pending.amount;
   const w = credit ? 'Avoirs' : 'Factures';
+  const list = (q: string) => `/app/fne/certification?${q}&type=${credit ? 'credit_note' : 'invoice'}`;
+  const lw = w.toLowerCase();
   return (
     <section className="fne-block" aria-label={title}>
       <h2 className={credit ? 'fne-h credit' : 'fne-h'}>{icon}{title}</h2>
       <div className="fne-tiles">
-        <Tile tone="ok" icon="ok" value={b.certified.count.toLocaleString('fr-FR')} label={`${w} certifié${credit ? 's' : 'es'}`} amount={money(b.certified.amount)} bar={share(b.certified.amount, all)} />
-        <Tile tone="wait" icon="wait" value={b.pending.count.toLocaleString('fr-FR')} label={credit ? 'Avoirs en attente' : 'En attente'} amount={money(b.pending.amount)} bar={share(b.pending.amount, all)} />
-        <Tile tone="today" icon="today" value={b.today.count.toLocaleString('fr-FR')} label={credit ? 'Avoirs du jour' : "Aujourd'hui"} amount={money(b.today.amount)} bar={share(b.today.amount, b.certified.amount)} />
-        <Tile tone="rate" icon="rate" value={b.rate === null ? '—' : `${b.rate} %`} label="Taux de certification" amount={w} bar={b.rate ?? 0} />
+        <Tile tone="ok" icon="ok" value={b.certified.count.toLocaleString('fr-FR')} label={`${w} certifié${credit ? 's' : 'es'}`} amount={money(b.certified.amount)} bar={share(b.certified.amount, all)} href={list('status=certified')} title={`Voir les ${lw} certifié${credit ? 's' : 'es'}`} />
+        <Tile tone="wait" icon="wait" value={b.pending.count.toLocaleString('fr-FR')} label={credit ? 'Avoirs en attente' : 'En attente'} amount={money(b.pending.amount)} bar={share(b.pending.amount, all)} href={list('status=pending')} title={`Voir les ${lw} à certifier`} />
+        <Tile tone="today" icon="today" value={b.today.count.toLocaleString('fr-FR')} label={credit ? 'Avoirs du jour' : "Aujourd'hui"} amount={money(b.today.amount)} bar={share(b.today.amount, b.certified.amount)} href={list('status=certified&jour=aujourdhui')} title={`Voir les ${lw} certifié${credit ? 's' : 'es'} aujourd'hui`} />
+        <Tile tone="rate" icon="rate" value={b.rate === null ? '—' : `${b.rate} %`} label="Taux de certification" amount={w} bar={b.rate ?? 0} href="/app/fne/analyse" title="Voir l'analyse des certifications" />
       </div>
     </section>
   );
@@ -71,9 +73,9 @@ export default function FneDashboardPage() {
           <div className="fne-quick-row">
             {can('sales.create') && !ctx?.readOnly && <Link className="btn" href="/app/ventes/nouveau?type=invoice">+ Nouvelle facture</Link>}
             {can('sales.validate') && !ctx?.readOnly && <Link className="btn" href="/app/fne/certification">⚡ Certification en masse</Link>}
-            <span className="fne-balance" title={d.balanceAt ? `D'après la certification du ${dateTime(d.balanceAt)}` : 'Connu après la première certification'}>
+            <Link href={can('settings.tax') ? '/app/fne/parametres' : '/app/fne/analyse'} className="fne-balance" title={d.balanceAt ? `D'après la certification du ${dateTime(d.balanceAt)}` : 'Connu après la première certification'}>
               <small>Solde de stickers</small><b>{d.stickerBalance === null ? '—' : `${d.stickerBalance.toLocaleString('fr-FR')} sticker${d.stickerBalance > 1 ? 's' : ''}`}</b>
-            </span>
+            </Link>
           </div>
         </section>
 
@@ -83,9 +85,9 @@ export default function FneDashboardPage() {
         <section className="fne-block" aria-label="Totaux généraux">
           <h2 className="fne-h">Totaux généraux</h2>
           <div className="fne-totals">
-            <div className="fne-total certified"><svg className="fne-total-ico" viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="11" width="42" height="26" rx="3" stroke="currentColor" strokeWidth="4" fill="none" /><circle cx="24" cy="24" r="7" stroke="currentColor" strokeWidth="4" fill="none" /><path d="M9 17v14M39 17v14" stroke="currentColor" strokeWidth="4" /></svg><b>{money(d.totals.certified)}</b><span>Chiffre d&apos;affaires certifié</span><small>Factures certifiées moins avoirs certifiés (TTC)</small></div>
-            <div className="fne-total pending"><svg className="fne-total-ico" viewBox="0 0 48 48" aria-hidden="true"><path d="M11 4h26M11 44h26M14 4c0 12 20 12 20 20S14 32 14 44M34 4c0 12-20 12-20 20s20 8 20 20" stroke="currentColor" strokeWidth="4" fill="none" strokeLinecap="round" /><path d="M17 41c2-5 12-5 14 0z" fill="currentColor" /></svg><b>{money(d.totals.pending)}</b><span>Chiffre d&apos;affaires en attente</span><small>Factures en attente moins avoirs en attente (TTC)</small></div>
-            <div className="fne-total all"><svg className="fne-total-ico" viewBox="0 0 48 48" aria-hidden="true"><path d="M5 5v38h38" stroke="currentColor" strokeWidth="4" fill="none" strokeLinecap="round" /><path d="M12 33l9-10 7 6 12-14" stroke="currentColor" strokeWidth="4.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /><path d="M32 13h9v9" stroke="currentColor" strokeWidth="4.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg><b>{money(d.totals.all)}</b><span>Chiffre d&apos;affaires total</span><small>Toutes les factures émises moins les avoirs (TTC)</small></div>
+            <Link href="/app/fne/certification?status=certified" className="fne-total certified" title="Voir les pièces certifiées"><svg className="fne-total-ico" viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="11" width="42" height="26" rx="3" stroke="currentColor" strokeWidth="4" fill="none" /><circle cx="24" cy="24" r="7" stroke="currentColor" strokeWidth="4" fill="none" /><path d="M9 17v14M39 17v14" stroke="currentColor" strokeWidth="4" /></svg><b>{money(d.totals.certified)}</b><span>Chiffre d&apos;affaires certifié</span><small>Factures certifiées moins avoirs certifiés (TTC)</small></Link>
+            <Link href="/app/fne/certification?status=pending" className="fne-total pending" title="Voir les pièces à certifier"><svg className="fne-total-ico" viewBox="0 0 48 48" aria-hidden="true"><path d="M11 4h26M11 44h26M14 4c0 12 20 12 20 20S14 32 14 44M34 4c0 12-20 12-20 20s20 8 20 20" stroke="currentColor" strokeWidth="4" fill="none" strokeLinecap="round" /><path d="M17 41c2-5 12-5 14 0z" fill="currentColor" /></svg><b>{money(d.totals.pending)}</b><span>Chiffre d&apos;affaires en attente</span><small>Factures en attente moins avoirs en attente (TTC)</small></Link>
+            <Link href="/app/fne/analyse" className="fne-total all" title="Voir l'analyse des certifications"><svg className="fne-total-ico" viewBox="0 0 48 48" aria-hidden="true"><path d="M5 5v38h38" stroke="currentColor" strokeWidth="4" fill="none" strokeLinecap="round" /><path d="M12 33l9-10 7 6 12-14" stroke="currentColor" strokeWidth="4.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /><path d="M32 13h9v9" stroke="currentColor" strokeWidth="4.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg><b>{money(d.totals.all)}</b><span>Chiffre d&apos;affaires total</span><small>Toutes les factures émises moins les avoirs (TTC)</small></Link>
           </div>
         </section>
       </>}

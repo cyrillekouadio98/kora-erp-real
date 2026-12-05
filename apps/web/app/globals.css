@@ -1585,3 +1585,11 @@ table.analytic th:last-child, table.analytic td:last-child { background: var(--s
   .fne-balance { background: #3a2c08; border-color: #7a5a14; color: #f4cf6d; }
   .fne-h { color: #d9a6cf; } .fne-tile.rate { --c: #c98bbd; } .fne-tile.wait .fne-tile-ico, .fne-tile.wait .fne-tile-v { color: #e0a82a; }
 }
+a.fne-tile, a.fne-total, a.fne-balance { text-decoration: none; color: inherit; cursor: pointer; transition: transform .15s, box-shadow .15s; }
+a.fne-total.certified, a.fne-total.all { color: #fff; }
+a.fne-balance { color: #8a5a00; }
+a.fne-tile:hover, a.fne-tile:focus-visible, a.fne-total:hover, a.fne-total:focus-visible { transform: translateY(-3px); box-shadow: var(--shadow); }
+a.fne-balance:hover, a.fne-balance:focus-visible { box-shadow: 0 0 0 3px #f4cf6d; }
+a.fne-tile:focus-visible, a.fne-total:focus-visible, a.fne-balance:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (prefers-color-scheme: dark) { a.fne-balance { color: #f4cf6d; } }
+@media (prefers-reduced-motion: reduce) { a.fne-tile, a.fne-total { transition: none; } }
