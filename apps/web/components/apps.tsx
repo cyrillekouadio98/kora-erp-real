@@ -163,7 +163,7 @@ export const APPS: App[] = [
   ] },
   { key: 'purchases', label: 'Achats', href: '/app/achats/factures', perm: 'purchases.read', module: 'purchases', base: '/app/achats', pages: [
     { href: '/app/achats/commandes', label: 'Bons de commande' }, { href: '/app/achats/factures', label: 'Factures fournisseurs' },
-    { href: '/app/achats/echeancier', label: 'Échéancier' },
+    { href: '/app/achats/echeancier', label: 'Échéancier' }, { href: '/app/achats/approbations', label: 'Approbations', feature: 'purchase_approvals' },
   ] },
   { key: 'treasury', label: 'Trésorerie', href: '/app/tresorerie', perm: 'cash.read', module: 'cash', pages: [
     { href: '/app/tresorerie', label: "Vue d'ensemble" }, { href: '/app/tresorerie/caisse', label: 'Caisse' },

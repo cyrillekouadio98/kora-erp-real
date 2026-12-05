@@ -10,6 +10,7 @@ import { Alert, Field, PaidRows, Pill, useAction } from '@/components/ui';
 import { FxNote, FxPaymentDetail, FxPaymentFields, presented } from '@/components/fx';
 import { AccountSelect } from '@/components/account-select';
 import { PurchaseAttachments } from '@/components/purchase-attachments';
+import { PurchaseApproval } from '@/components/purchase-approval';
 
 export default function PurchaseDocumentPage() {
   const { id } = useParams<{ id: string }>();
@@ -41,6 +42,8 @@ export default function PurchaseDocumentPage() {
     });
   };
   const status = PURCHASE_STATUS[doc.status];
+  // Validation des achats : au-delà d'un palier, le brouillon doit être approuvé avant d'être validé.
+  const awaiting = doc.status === 'draft' && doc.approval?.required && doc.approval.status !== 'approved';
 
   return (
     <>
@@ -51,8 +54,8 @@ export default function PurchaseDocumentPage() {
           {doc.status === 'draft' && !doc.number && writable && can('purchases.cancel') && <button className="btn danger" disabled={busy} onClick={() => {
             if (window.confirm('Supprimer ce brouillon ?')) run(async () => { await api(`/company/purchases/documents/${id}`, { method: 'DELETE' }); router.replace(listHref); });
           }}>Supprimer</button>}
-          {doc.status === 'draft' && writable && can('purchases.validate') && <button className="btn primary" disabled={busy || dirty}
-            title={dirty ? 'Enregistrez d’abord le brouillon' : undefined}
+          {doc.status === 'draft' && writable && can('purchases.validate') && <button className="btn primary" disabled={busy || dirty || awaiting}
+            title={dirty ? 'Enregistrez d’abord le brouillon' : awaiting ? 'Le document doit d’abord être approuvé' : undefined}
             onClick={() => act('validate', isInvoice ? 'Valider la facture fournisseur ? Elle sera enregistrée dans vos dettes et ne pourra plus être modifiée.' : 'Valider le bon de commande ? Il recevra son numéro et pourra être envoyé au fournisseur.')}>
             {isInvoice ? 'Valider la facture' : 'Valider le bon de commande'}</button>}
           {isInvoice && doc.status === 'to_pay' && writable && can('purchases.validate') && <button className="btn" disabled={busy}
@@ -67,6 +70,7 @@ export default function PurchaseDocumentPage() {
       <Alert>{!pay && error}</Alert>
       {dirty && <Alert kind="warn">Modifications non enregistrées : enregistrez le brouillon avant de le valider.</Alert>}
       {doc.status === 'draft' && doc.number && <Alert kind="info">Facture remise en brouillon : corrigez-la puis validez-la de nouveau. Elle garde son numéro <b>{doc.number}</b>.</Alert>}
+      <PurchaseApproval doc={doc} canSubmit={writable && can('purchases.create')} onChange={setDoc} />
       {doc.related?.map((r: any) => <Alert key={r.id} kind="info">{r.type === 'order' ? 'Établie à partir du bon de commande' : 'Facturé par'} <Link href={`/app/achats/${r.id}`}>{r.number ?? 'brouillon de facture'}</Link>.</Alert>)}
 
       {doc.status === 'draft' && writable && can('purchases.update')

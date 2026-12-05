@@ -140,6 +140,11 @@ export const FEATURES: FeatureDef[] = [
     description: "Le PDF de la facture reçue est lu dans le navigateur (rien n'est envoyé à un service extérieur) : fournisseur reconnu par son NCC ou son nom, référence, dates, lignes, totaux et TVA préremplis dans un brouillon à vérifier, doublons signalés ; le fichier reste joint à la facture fournisseur.",
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT supplier_invoice_capture_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
+  {
+    key: 'purchase_approvals', version: '1.6', label: 'Validation des achats',
+    description: "Paliers de montant TTC confiés chacun à un rôle (par ex. responsable dès 500 000 FCFA, direction dès 5 000 000 FCFA) : au-delà, le bon de commande ou la facture fournisseur doit être approuvé palier par palier avant d'être validé ; les valideurs sont prévenus par e-mail et chaque accord ou refus est conservé.",
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT purchase_approvals_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);

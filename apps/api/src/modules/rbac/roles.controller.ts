@@ -109,6 +109,8 @@ export class RolesController {
       if (role.is_system) throw forbidden('Les rôles standard ne peuvent pas être supprimés (vous pouvez les modifier).');
       const used = await trx.selectFrom('membership_role').select('role_id').where('role_id', '=', id).executeTakeFirst();
       if (used) throw conflict('Ce rôle est encore attribué à des utilisateurs.', 'role_in_use');
+      const approves = await trx.selectFrom('purchase_approval_level').select('min_amount').where('role_id', '=', id).executeTakeFirst();
+      if (approves) throw conflict("Ce rôle approuve un palier de la validation des achats : confiez ce palier à un autre rôle d'abord.", 'role_in_approval');
       await trx.deleteFrom('role').where('id', '=', id).execute();
       await this.audit.tenant(trx, t.ctx, { action: 'role.deleted', entityType: 'role', entityId: id, data: { name: role.name } });
       return { ok: true };

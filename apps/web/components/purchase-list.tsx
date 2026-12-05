@@ -7,6 +7,7 @@ import { useSession } from '@/components/session';
 import { ImportButton } from '@/components/import';
 import { PURCHASES_IMPORT } from '@/components/import-configs';
 import { Alert, Field, Pill, useAction } from '@/components/ui';
+import { APPROVAL_STATUS } from '@/components/purchase-approval';
 
 const STATUSES = { order: ['draft', 'sent', 'cancelled', 'invoiced'], invoice: ['draft', 'to_pay', 'partially_paid', 'paid'] };
 
@@ -54,7 +55,7 @@ export function PurchaseList({ type }: { type: 'order' | 'invoice' }) {
               <td><b>{d.contactName}</b><div className="small muted">{d.contactCode}{siteOf(d.siteId) && <> <span className="site-tag">{siteOf(d.siteId)}</span></>}</div></td>
               <td style={{ whiteSpace: 'nowrap' }}>{date(d.issueDate)}</td>
               <td style={{ whiteSpace: 'nowrap' }}>{date(isInvoice ? d.dueDate : d.expectedDate)}{d.overdue && <> <Pill tone="crit">En retard</Pill></>}</td>
-              <td><Pill tone={PURCHASE_STATUS[d.status][1]}>{PURCHASE_STATUS[d.status][0]}</Pill></td>
+              <td><Pill tone={PURCHASE_STATUS[d.status][1]}>{PURCHASE_STATUS[d.status][0]}</Pill>{d.status === 'draft' && d.approvalStatus && <> <Pill tone={APPROVAL_STATUS[d.approvalStatus][1]}>{APPROVAL_STATUS[d.approvalStatus][0]}</Pill></>}</td>
               <td className="n" style={{ whiteSpace: 'nowrap' }}>{money(d.totalTtc)}{d.fxTotalTtc !== null && d.fxTotalTtc !== undefined && <div className="small muted">{fxMoney(d.fxTotalTtc, d.currency)}</div>}</td>
               {isInvoice && <td className="n" style={{ whiteSpace: 'nowrap' }}>{d.status === 'draft' ? '—' : money(d.remaining)}</td>}
             </tr>

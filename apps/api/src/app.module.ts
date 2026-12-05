@@ -27,6 +27,8 @@ import { PurchasesController } from './modules/purchases/purchases.controller';
 import { CashForecastController } from './modules/treasury/forecast.controller';
 import { InvoiceCaptureController } from './modules/purchases/invoice-capture.controller';
 import { PurchasesService } from './modules/purchases/purchases.service';
+import { PurchaseApprovalsService } from './modules/purchases/approvals.service';
+import { PurchaseApprovalsController } from './modules/purchases/approvals.controller';
 import { TreasuryController } from './modules/treasury/treasury.controller';
 import { ReconciliationController } from './modules/treasury/reconciliation.controller';
 import { ExpensesController } from './modules/treasury/expenses.controller';
@@ -97,10 +99,10 @@ import { PlatformSupportController, SupportAccessController } from './modules/su
   controllers: [
     HealthController, AuthController, CompaniesController, MembersController, RolesController, BillingController, WebhooksController,
     DevController, AuditController, SupportAccessController, PlatformSupportController, PlatformController, MailSettingsController, FeaturesController, FeaturesOverviewController, ModulesController, ProfilesController, SetupController, ExportController,
-    ContactsController, ProductsController, ProductCategoriesController, PriceListsController, DunningController, SalesController, InvoiceCaptureController, PurchasesController, CashForecastController, TreasuryController, ReconciliationController, ExpensesController, MessagesController, TasksController, AssetsController, OpportunitiesController, AccountingController, LetteringController, YearEndController, OpeningBalanceController, SageExportController, DsfController, AnalyticsController, BudgetsController, TaxReturnsController, ExchangeRatesController, FxRevaluationController, AccountantDashboardController, AttachmentsController, RestockController, StockController, PayrollController, DeclarationsController, PublicDocumentsController, EmailsController, LeaveController, DashboardController, JobsController, ReportsController, SitesController, CalendarController, EvaluationsController, PosController, PosPublicController,
+    ContactsController, ProductsController, ProductCategoriesController, PriceListsController, DunningController, SalesController, InvoiceCaptureController, PurchaseApprovalsController, PurchasesController, CashForecastController, TreasuryController, ReconciliationController, ExpensesController, MessagesController, TasksController, AssetsController, OpportunitiesController, AccountingController, LetteringController, YearEndController, OpeningBalanceController, SageExportController, DsfController, AnalyticsController, BudgetsController, TaxReturnsController, ExchangeRatesController, FxRevaluationController, AccountantDashboardController, AttachmentsController, RestockController, StockController, PayrollController, DeclarationsController, PublicDocumentsController, EmailsController, LeaveController, DashboardController, JobsController, ReportsController, SitesController, CalendarController, EvaluationsController, PosController, PosPublicController,
   ],
   providers: [
-    AuditService, SessionService, AuthService, ProvisioningService, EntitlementService, QuotaService, BillingService, BillingScheduler, SalesService, PurchasesService, TreasuryService, AccountingService, FinancialService, CashFlowService, FormationService, BalancesService, StockService, PayrollService, PayrollInsightsService, MailService, DunningService, LeaveService, DashboardService, ReportsService, CalendarService, EvaluationsService, SitesService, SetupService, PosService,
+    AuditService, SessionService, AuthService, ProvisioningService, EntitlementService, QuotaService, BillingService, BillingScheduler, SalesService, PurchasesService, PurchaseApprovalsService, TreasuryService, AccountingService, FinancialService, CashFlowService, FormationService, BalancesService, StockService, PayrollService, PayrollInsightsService, MailService, DunningService, LeaveService, DashboardService, ReportsService, CalendarService, EvaluationsService, SitesService, SetupService, PosService,
     { provide: APP_GUARD, useClass: AccessGuard },
     { provide: APP_FILTER, useClass: HttpExceptionFilter },
   ],

@@ -1463,3 +1463,17 @@ table.analytic th:last-child, table.analytic td:last-child { background: var(--s
 .forecast-items table { width: 100%; }
 .forecast-table .neg, .forecast-items .neg, .kpi .v.neg { color: var(--crit); }
 .forecast-table .pos, .forecast-items .pos, .kpi .v.pos { color: var(--ok); }
+
+/* Validation des achats */
+.approval-card { display: grid; gap: 10px; }
+.approval-card header h2 { display: flex; align-items: center; gap: 8px; }
+.approval-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.approval-steps li { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.approval-steps li::before { content: '○'; margin-right: 8px; color: var(--muted); }
+.approval-steps li > span:first-child { flex: 1; }
+.approval-steps li.done::before { content: '✓'; color: var(--ok); }
+.approval-steps li.next { border-color: var(--warn); }
+.approval-steps li.next::before { content: '●'; color: var(--warn); }
+.approval-history { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.approval-level { align-items: flex-end; }
+.approval-level .field { flex: 1; min-width: 180px; }

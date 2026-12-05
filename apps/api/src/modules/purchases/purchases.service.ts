@@ -13,6 +13,7 @@ import { TreasuryService } from '../treasury/treasury.service';
 import { addDays, computeTotals, fxCopy, fxLineView, fxView, LineInput, today } from '../sales/sales.service';
 import { convertLines, fxDocColumns, PaymentAmounts, paymentAmounts, resolveFx, round2 } from '../accounting/fx';
 import { resolveLineUnits } from '../sales/units';
+import { PurchaseApprovalsService } from './approvals.service';
 
 export interface PurchaseInput {
   contactId: string; supplierRef?: string | null; issueDate?: string; dueDate?: string | null; expectedDate?: string | null; notes?: string | null; warehouseId?: string | null; lines: PurchaseLineInput[];
@@ -29,7 +30,7 @@ const remainingOf = (d: { total_ttc: string; paid_amount: string }) => Math.max(
 
 @Injectable()
 export class PurchasesService {
-  constructor(private readonly db: DatabaseService, private readonly audit: AuditService, private readonly treasury: TreasuryService, private readonly accounting: AccountingService, private readonly stock: StockService) {}
+  constructor(private readonly db: DatabaseService, private readonly audit: AuditService, private readonly treasury: TreasuryService, private readonly accounting: AccountingService, private readonly stock: StockService, private readonly approvals: PurchaseApprovalsService) {}
 
   private async doc(trx: TenantTrx, id: string, lock = false) {
     if (!isUuid(id)) throw notFound('Document');
@@ -82,7 +83,7 @@ export class PurchasesService {
     return this.db.tenant(t.ctx, async (trx) => {
       let q = trx.selectFrom('purchase_document as d').innerJoin('contact as c', (j) => j.onRef('c.id', '=', 'd.contact_id').onRef('c.company_id', '=', 'd.company_id'))
         .select(['d.id', 'd.type', 'd.status', 'd.number', 'd.supplier_ref as supplierRef', 'd.issue_date as issueDate', 'd.due_date as dueDate', 'd.expected_date as expectedDate',
-          'd.total_ht as totalHt', 'd.total_vat as totalVat', 'd.total_ttc as totalTtc', 'd.paid_amount as paidAmount', 'd.currency', 'd.fx_total_ttc as fxTotalTtc', 'c.id as contactId', 'c.name as contactName', 'c.code as contactCode', 'd.site_id as siteId'])
+          'd.total_ht as totalHt', 'd.total_vat as totalVat', 'd.total_ttc as totalTtc', 'd.paid_amount as paidAmount', 'd.currency', 'd.fx_total_ttc as fxTotalTtc', 'c.id as contactId', 'c.name as contactName', 'c.code as contactCode', 'd.site_id as siteId', 'd.approval_status as approvalStatus'])
         .where('d.type', '=', f.type).orderBy('d.created_at', 'desc').limit(1000);
       q = inScope(q, t, 'd.site_id');
       if (f.status) q = q.where('d.status', '=', f.status as PurchaseDocStatus);
@@ -126,6 +127,7 @@ export class PurchasesService {
         supplier: d.status === 'draft' ? contact : { ...contact, ...(d.supplier as object) }, contact,
         totalHt: Number(d.total_ht), totalVat: Number(d.total_vat), totalTtc: Number(d.total_ttc), paidAmount: Number(d.paid_amount),
         remaining: d.type === 'invoice' && d.status !== 'draft' ? remainingOf(d) : 0, vatBreakdown, related,
+        approval: await this.approvals.view(trx, t, d),
         lines: lines.map((l) => ({ id: l.id, productId: l.product_id, description: l.description, quantity: Number(l.quantity), unit: l.unit,
           unitPrice: Number(l.unit_price), discountPct: Number(l.discount_pct), discountAmount: Number(l.discount_amount), vatRate: Number(l.vat_rate), totalHt: Number(l.total_ht), totalVat: Number(l.total_vat), unitFactor: Number(l.unit_factor), lotNumber: l.lot_number, expiryDate: l.expiry_date,
           discount: Math.max(0, Math.round(Number(l.quantity) * Number(l.unit_price)) - Number(l.total_ht)), fx: fxLineView(l) })),
@@ -193,6 +195,8 @@ export class PurchasesService {
         Object.assign(patch, { currency: fx.currency, ...totals.doc });
       }
       if (Object.keys(patch).length) await trx.updateTable('purchase_document').set(patch).where('id', '=', id).execute();
+      // Validation des achats : les accords portaient sur la version précédente du brouillon.
+      if (Object.keys(patch).length && await this.approvals.resetOnEdit(trx, d)) patch.approval_status = null;
       await this.audit.tenant(trx, t.ctx, { action: `purchase_${d.type}.updated`, entityType: 'purchase_document', entityId: id, data: { fields: Object.keys(patch) } });
     });
     return this.get(t, id);
@@ -224,6 +228,7 @@ export class PurchasesService {
         if (!d.supplier_ref?.trim()) throw badRequest('Indiquez le numéro de la facture du fournisseur avant de la valider.', undefined, 'supplier_ref_required');
         await this.assertNotDuplicate(trx, d.contact_id, d.supplier_ref, id);
       }
+      await this.approvals.assertApproved(trx, t, d);
       const now = today();
       const issue = d.type === 'order' ? now : d.issue_date;
       const number = d.number ?? await nextNumber(trx, t.companyId, `purchase_${d.type}`, PREFIX[d.type], Number(now.slice(0, 4)));
