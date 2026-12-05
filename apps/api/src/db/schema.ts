@@ -161,6 +161,7 @@ export interface SalesDocumentTable {
   fx_rate: FxNum; fx_total_ht: FxNum; fx_total_vat: FxNum; fx_total_ttc: FxNum; fx_paid_amount: NumDefault; fx_credited_amount: NumDefault;
   pos_session_id: ColumnType<string | null, string | null | undefined, string | null>; cash_tendered: ColumnType<string | null, number | null | undefined, number | null>;
   salesperson_id?: string | null;
+  contract_id?: string | null; period_start?: string | null; period_end?: string | null;
   validated_at: TsNullable; validated_by: string | null; created_by: string | null; created_at: Generated<Date>; updated_at: Generated<Date>;
 }
 export interface SalesDocumentLineTable {
@@ -445,6 +446,17 @@ export interface CommissionStatementTable {
   company_id: string; id: Generated<string>; employee_id: string; period: string; collected: Num; base: Num; amount: Num; lines: Json;
   payroll_period: string; approved_by: string; approved_at: Generated<Date>;
 }
+/** Contrats et abonnements clients (fonctionnalité contracts). */
+export type ContractPeriodicity = 'monthly' | 'quarterly' | 'semiannual' | 'yearly';
+export interface SalesContractTable {
+  company_id: string; id: Generated<string>; number: string; contact_id: string; site_id: string | null; title: string; periodicity: ContractPeriodicity;
+  start_date: string; end_date: string | null; periods_billed: Generated<number>; next_date: string; status: Generated<'active' | 'suspended' | 'ended'>; notes: string | null;
+  created_by: string | null; created_at: Generated<Date>; updated_at: Generated<Date>;
+}
+export interface SalesContractLineTable {
+  company_id: string; id: Generated<string>; contract_id: string; position: number; product_id: string | null; description: string;
+  quantity: Num; unit_price: Num; discount_pct: NumDefault; vat_rate: Num;
+}
 export interface DB {
   user_account: UserAccountTable; platform_role_assignment: PlatformRoleAssignmentTable; user_session: UserSessionTable;
   company: CompanyTable; company_membership: CompanyMembershipTable; role: RoleTable; membership_role: MembershipRoleTable;
@@ -458,6 +470,7 @@ export interface DB {
   treasury_account: TreasuryAccountTable; treasury_movement: TreasuryMovementTable;
   ledger_account: LedgerAccountTable; journal: JournalTable; journal_entry: JournalEntryTable; journal_line: JournalLineTable;
   stock_movement: StockMovementTable; warehouse: WarehouseTable; stock_level: StockLevelTable; stock_document: StockDocumentTable; stock_document_line: StockDocumentLineTable;
+  sales_contract: SalesContractTable; sales_contract_line: SalesContractLineTable;
   commission_plan: CommissionPlanTable; commission_rate: CommissionRateTable; commission_statement: CommissionStatementTable;
   employee: EmployeeTable; employee_photo: EmployeePhotoTable; contact_logo: ContactLogoTable; company_logo: CompanyLogoTable; site: SiteTable; appointment: AppointmentTable; appointment_attendee: AppointmentAttendeeTable; evaluation_campaign: EvaluationCampaignTable; evaluation: EvaluationTable; payroll_settings: PayrollSettingsTable; payroll_run: PayrollRunTable; payslip: PayslipTable;
   email_message: EmailMessageTable; platform_mail_settings: PlatformMailSettingsTable; company_feature: CompanyFeatureTable; company_module: CompanyModuleTable; stock_lot: StockLotTable; product_unit: ProductUnitTable; price_list: PriceListTable; price_list_item: PriceListItemTable; bank_statement_line: BankStatementLineTable; fixed_asset: FixedAssetTable; fixed_asset_depreciation: FixedAssetDepreciationTable; opportunity: OpportunityTable; opportunity_activity: OpportunityActivityTable; dunning_settings: DunningSettingsTable; expense_claim: ExpenseClaimTable; expense_receipt: ExpenseReceiptTable; stock_movement_lot: StockMovementLotTable; password_reset: PasswordResetTable; document_share: DocumentShareTable; fiscal_year_closing: FiscalYearClosingTable; leave_request: LeaveRequestTable;

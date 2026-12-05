@@ -157,6 +157,7 @@ export const APPS: App[] = [
   { key: 'sales', label: 'Ventes', href: '/app/ventes/factures', perm: 'sales.read', base: '/app/ventes', pages: [
     { href: '/app/ventes/devis', label: 'Devis' }, { href: '/app/ventes/commandes', label: 'Bons de commande' }, { href: '/app/ventes/factures', label: 'Factures' },
     { href: '/app/ventes/avoirs', label: 'Avoirs' }, { href: '/app/ventes/relances', label: 'Relances clients' }, { href: '/app/ventes/relances-auto', label: 'Relances automatiques', feature: 'auto_reminders' }, { href: '/app/ventes/listes-prix', label: 'Listes de prix', feature: 'price_lists' },
+    { href: '/app/ventes/contrats', label: 'Contrats', feature: 'contracts' },
     { href: '/app/ventes/commissions', label: 'Commissions', feature: 'commissions' },
   ] },
   { key: 'crm', label: 'CRM', href: '/app/crm', perm: 'sales.read', feature: 'crm', base: '/app/crm', pages: [

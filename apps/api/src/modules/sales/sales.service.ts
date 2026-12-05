@@ -214,6 +214,7 @@ export class SalesService {
       siteId: d.site_id, siteName: (await trx.selectFrom('site').select('name').where('id', '=', d.site_id).executeTakeFirst())?.name ?? null,
       currency: d.currency, notes: d.notes, restock: d.restock, validatedAt: d.validated_at, sourceQuoteId: d.source_quote_id, sourceOrderId: d.source_order_id,
       deliveryDate: d.delivery_date, customerRef: d.customer_ref, warehouseId: d.warehouse_id, salespersonId: d.salesperson_id ?? null,
+      contract: d.contract_id ? { id: d.contract_id, number: (await trx.selectFrom('sales_contract').select('number').where('id', '=', d.contract_id).executeTakeFirst())?.number ?? null, periodStart: d.period_start, periodEnd: d.period_end } : null,
       salespersonName: d.salesperson_id ? await trx.selectFrom('employee').select(['first_name', 'last_name']).where('id', '=', d.salesperson_id).executeTakeFirst().then((e) => e ? `${e.first_name} ${e.last_name}` : null) : null,
       customer: d.status === 'draft' ? contact : { ...contact, ...(d.customer as object) }, contact,
       totalHt: Number(d.total_ht), totalVat: Number(d.total_vat), totalTtc: Number(d.total_ttc), paidAmount: Number(d.paid_amount), creditedAmount: Number(d.credited_amount), refundedAmount: Number(d.refunded_amount),
@@ -263,6 +264,26 @@ export class SalesService {
       return d.id;
     });
     return this.get(t, id);
+  }
+
+  /**
+   * Brouillon de facture d'une période de contrat, dans une transaction ouverte (saisie ou tournée quotidienne).
+   * Commercial : celui attitré du client (fonctionnalité « Commissions »), s'il est actif.
+   */
+  async draftFromContract(trx: TenantTrx, t: TenantInfo, c: { contractId: string; contactId: string; siteId: string | null; issueDate: string; periodStart: string; periodEnd: string;
+    notes: string | null; lines: LineInput[]; createdBy: string | null }) {
+    const contact = await this.customer(trx, c.contactId);
+    const salesperson = t.features.has(COMMISSIONS) && contact.salesperson_id
+      ? (await trx.selectFrom('commission_plan').select('employee_id').where('employee_id', '=', contact.salesperson_id).where('active', '=', true).executeTakeFirst())?.employee_id ?? null : null;
+    const d = await trx.insertInto('sales_document').values({
+      company_id: t.companyId, type: 'invoice', contact_id: c.contactId, issue_date: c.issueDate, due_date: null, valid_until: null, notes: c.notes, number: null,
+      source_quote_id: null, validated_by: null, created_by: c.createdBy, salesperson_id: salesperson, contract_id: c.contractId, period_start: c.periodStart, period_end: c.periodEnd,
+      ...(c.siteId ? { site_id: c.siteId } : {}),
+    }).returning('id').executeTakeFirstOrThrow();
+    const totals = await this.writeLines(trx, t, d.id, c.lines, c.contactId);
+    await trx.updateTable('sales_document').set(totals.doc).where('id', '=', d.id).execute();
+    await this.audit.tenant(trx, t.ctx, { action: 'invoice.created', entityType: 'sales_document', entityId: d.id, data: { totalTtc: totals.ttc, contractId: c.contractId, period: [c.periodStart, c.periodEnd] } });
+    return { id: d.id, totalTtc: totals.ttc };
   }
 
   async update(t: TenantInfo, id: string, input: Partial<DocInput>) {

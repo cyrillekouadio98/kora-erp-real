@@ -154,6 +154,11 @@ export const FEATURES: FeatureDef[] = [
     description: "Chaque commercial (employé) a un taux de commission, avec des taux particuliers par catégorie d'articles ; il est attaché au client et repris sur ses devis, commandes et factures. La commission est due sur l'encaissé du mois (part HT), l'état mensuel est approuvé puis reporté dans les primes du bulletin de paie.",
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT commissions_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
+  {
+    key: 'contracts', version: '1.6', label: 'Contrats et abonnements clients',
+    description: "Contrats de maintenance, locations et abonnements : des lignes facturées chaque mois, trimestre, semestre ou année, à échoir. Au début de chaque période, Kora prépare la facture en brouillon, à vérifier puis émettre ; suspension, reprise et fin de contrat.",
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT contracts_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);

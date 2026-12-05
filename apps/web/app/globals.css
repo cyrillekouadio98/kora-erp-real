@@ -1501,3 +1501,8 @@ table.analytic th:last-child, table.analytic td:last-child { background: var(--s
 .commission-active { display: inline-flex; align-items: center; gap: 6px; padding-bottom: 8px; font-weight: 600; }
 .salesperson-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
 .salesperson-line .input { width: auto; min-width: 200px; }
+
+/* Contrats et abonnements */
+.contract-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.contract-facts > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.contract-end { max-width: 520px; }

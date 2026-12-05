@@ -148,6 +148,7 @@ export default function SalesDocumentPage() {
       {doc.status === 'draft' && doc.number && <Alert kind="info">Facture remise en brouillon : corrigez-la puis émettez-la de nouveau. Elle garde son numéro <b>{doc.number}</b>.</Alert>}
       <Chain doc={doc} />
       {doc.status !== 'draft' && <Salesperson key={doc.salespersonId ?? 'none'} doc={doc} onChange={load} />}
+      {doc.contract && <Alert kind="info">Facture du contrat <Link href={`/app/ventes/contrats/${doc.contract.id}`}>{doc.contract.number}</Link>, période du {date(doc.contract.periodStart)} au {date(doc.contract.periodEnd)}.</Alert>}
       {doc.related?.filter((r: any) => r.type === 'credit_note' || isCredit).map((r: any) => <Alert key={r.id} kind="info">{relation(doc, r)} <Link href={`/app/ventes/${r.id}`}>{r.number ?? 'brouillon'}</Link>{r.status === 'draft' ? ' (brouillon à émettre)' : ''}.</Alert>)}
       {doc.refundDue > 0 && <Alert kind="warn">Le client a payé <b>{money(doc.refundDue)}</b> de plus que ce qu'il doit après avoir : ce trop-perçu est à lui rembourser.
         {writable && can('cash.create') && <> <button className="btn sm" onClick={() => setRefund({ amount: doc.refundDue, method: bank ? 'bank_transfer' : 'cash', accountId: '', paidOn: new Date().toISOString().slice(0, 10), reference: '' })}>Rembourser le client</button></>}</Alert>}

@@ -7,6 +7,7 @@ import { config } from '../../config';
 import { BillingService } from '../billing/billing.service';
 import { CalendarService } from '../calendar/calendar.service';
 import { MailService } from '../mail/mail.service';
+import { ContractsService } from '../sales/contracts.service';
 import { DunningService } from '../sales/dunning.service';
 
 /**
@@ -19,7 +20,7 @@ import { DunningService } from '../sales/dunning.service';
 @Controller('jobs')
 export class JobsController {
   private readonly logger = new Logger('Tâches');
-  constructor(private readonly mail: MailService, private readonly calendar: CalendarService, private readonly billing: BillingService, private readonly dunning: DunningService) {}
+  constructor(private readonly mail: MailService, private readonly calendar: CalendarService, private readonly billing: BillingService, private readonly dunning: DunningService, private readonly contracts: ContractsService) {}
 
   @Public() @HttpCode(200)
   @Post('tick')
@@ -34,6 +35,7 @@ export class JobsController {
     await step('reminders', () => this.calendar.sendReminders());
     if (new Date().getUTCMinutes() % 10 === 0) await step('billing', () => this.billing.runCycle());
     if (new Date().getUTCMinutes() % 15 === 0) await step('dunning', () => this.dunning.runAll());
+    if (new Date().getUTCMinutes() % 30 === 0) await step('contracts', () => this.contracts.runAll());
     return done;
   }
 }
