@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useSession } from '@/components/session';
 import { Alert, useAction } from '@/components/ui';
-import { CustomersReport, customersCsv, downloadCsv, ManagementReport, managementCsv, StockReport, stockCsv, SuppliersReport, suppliersCsv, TREASURY_KINDS, TreasuryReport, treasuryCsv } from '@/components/reports';
+import { CustomersReport, customersCsv, downloadCsv, ManagementReport, managementCsv, ProfitabilityReport, profitabilityCsv, StockReport, stockCsv, SuppliersReport, suppliersCsv, TREASURY_KINDS, TreasuryReport, treasuryCsv } from '@/components/reports';
 import { date } from '@/lib/format';
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -22,6 +22,7 @@ const VIEWS = {
   gestion: { label: 'Gestion', path: 'management', title: 'Rapport de gestion', about: 'Rentabilité', csv: managementCsv, Body: ManagementReport },
   tresorerie: { label: 'Trésorerie', path: 'treasury', title: 'Rapport de trésorerie', about: 'Trésorerie', csv: treasuryCsv, Body: TreasuryReport },
   stocks: { label: 'Stocks', path: 'stock', title: 'Rapport des stocks', about: 'Stocks', csv: stockCsv, Body: StockReport },
+  rentabilite: { label: 'Rentabilité', path: 'profitability', title: 'Rentabilité par client et par article', about: 'Marges', csv: profitabilityCsv, Body: ProfitabilityReport },
   clients: { label: 'Clients', path: 'customers', title: 'Rapport clients', about: 'Clients', csv: customersCsv, Body: CustomersReport },
   fournisseurs: { label: 'Fournisseurs', path: 'suppliers', title: 'Rapport fournisseurs', about: 'Fournisseurs', csv: suppliersCsv, Body: SuppliersReport },
 } as const;
@@ -29,9 +30,9 @@ type View = keyof typeof VIEWS;
 
 /** Module Rapports : une période commune, quatre rapports (gestion, stocks, clients, fournisseurs). */
 export default function ReportsPage() {
-  const { can, ctx } = useSession();
+  const { can, ctx, has } = useSession();
   const modules = ctx?.entitlements.modules ?? [];
-  const views = (Object.keys(VIEWS) as View[]).filter((v) => (v !== 'fournisseurs' || modules.includes('purchases')) && (v !== 'tresorerie' || modules.includes('cash')));
+  const views = (Object.keys(VIEWS) as View[]).filter((v) => (v !== 'fournisseurs' || modules.includes('purchases')) && (v !== 'tresorerie' || modules.includes('cash')) && (v !== 'rentabilite' || has('profitability')));
   const kinds = Object.keys(TREASURY_KINDS).filter((k) => k !== 'bank' || modules.includes('bank'));
   const [wantedKind, setKind] = useState('all');
   const kind = kinds.includes(wantedKind) ? wantedKind : 'all';
@@ -53,7 +54,10 @@ export default function ReportsPage() {
   const pickKind = (k: string) => { setKind(k); remember(view, k); };
   const key = view === 'tresorerie' ? `${view}:${kind}` : view;
   useEffect(() => {
-    if (from && to && from <= to) run(async () => setR({ view: key, data: await api(`/company/reports/${VIEWS[view].path}?from=${from}&to=${to}${view === 'tresorerie' ? `&kind=${kind}` : ''}`) }));
+    // Une réponse arrivée après un changement d'onglet ou de période est ignorée : elle écraserait la vue affichée.
+    let live = true;
+    if (from && to && from <= to) run(async () => { const data = await api(`/company/reports/${VIEWS[view].path}?from=${from}&to=${to}${view === 'tresorerie' ? `&kind=${kind}` : ''}`); if (live) setR({ view: key, data }); });
+    return () => { live = false; };
   }, [key, from, to]); // eslint-disable-line
 
   const v = VIEWS[view];

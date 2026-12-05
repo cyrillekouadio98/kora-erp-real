@@ -1,4 +1,5 @@
 'use client';
+import { useState } from 'react';
 import { ChartCard, Donut, fcfa, LineChart, monthLong, monthTick, RankedBars } from './charts';
 import { Pill } from './ui';
 import { date, EXPENSE_CATEGORIES, ISSUE_REASONS, MOVEMENT_CATEGORIES, PAYMENT_METHODS, qty, RECEIPT_REASONS } from '@/lib/format';
@@ -403,5 +404,79 @@ export function TreasuryReport({ r }: { r: any }) {
       {overview ? 'Les virements entre vos comptes ne comptent ni en entrée ni en sortie dans les totaux ; ils restent visibles compte par compte. ' : 'Les virements avec vos autres comptes figurent en « Virements reçus » et « Virements émis ». '}
       Un mouvement contre-passé s&apos;annule avec sa contre-passation. Un compte ouvert pendant la période entre avec son solde d&apos;ouverture.
     </p>
+  </>;
+}
+
+/* ---------- Rentabilité par client et par article ---------- */
+
+const rate = (r: number | null) => (r === null ? '—' : `${r.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`);
+const costNote = (x: any) => (x.unknownHt > 0 ? `coût inconnu sur ${fcfa(x.unknownHt)}` : x.estimatedHt > 0 ? (x.estimatedHt >= x.salesHt ? 'coût estimé (prix d’achat)' : `dont ${fcfa(x.estimatedHt)} au coût estimé`) : '');
+
+export function profitabilityCsv(r: any): Row[] {
+  const t = r.totals;
+  return [['Indicateur', 'Valeur'], ['Ventes HT', t.salesHt], ['Coût des ventes', t.cost], ['Marge', t.margin], ['Taux de marge (%)', t.rate ?? ''], ['Ventes au coût estimé', t.estimatedHt], ['Ventes au coût inconnu', t.unknownHt], [],
+    ['Code', 'Client', 'Ventes HT', 'Coût', 'Marge', 'Taux (%)', 'Documents', 'Ventes au coût estimé', 'Ventes au coût inconnu'],
+    ...r.customers.map((c: any) => [c.code ?? '', c.name, c.salesHt, c.cost, c.margin, c.rate ?? '', c.documents, c.estimatedHt, c.unknownHt]), [],
+    ['Code', 'Article', 'Quantité', 'Ventes HT', 'Coût', 'Marge', 'Taux (%)', 'Ventes au coût estimé', 'Ventes au coût inconnu'],
+    ...r.products.map((p: any) => [p.code ?? '', p.name, p.quantity, p.salesHt, p.cost, p.margin, p.rate ?? '', p.estimatedHt, p.unknownHt])];
+}
+
+/** Les moins rentables : marge la plus faible d'abord (pertes en rouge), avec le taux. */
+function Weakest({ items }: { items: any[] }) {
+  return <ol className="weakest">{items.map((x) => (
+    <li key={`${x.id}:${x.name}`}><span>{x.name}<span className="muted small"> · {rate(x.rate)}</span></span><b className={x.margin < 0 ? 'neg' : ''}>{fcfa(x.margin)}</b></li>))}</ol>;
+}
+
+export function ProfitabilityReport({ r }: { r: any }) {
+  const t = r.totals;
+  const [tab, setTab] = useState<'customers' | 'products'>('customers');
+  const [sort, setSort] = useState<'margin' | 'rate' | 'salesHt'>('margin');
+  const priced = (xs: any[]) => xs.filter((x) => x.salesHt - x.unknownHt > 0);
+  const losses = { customers: r.customers.filter((c: any) => c.margin < 0).length, products: r.products.filter((p: any) => p.margin < 0).length };
+  const rows = [...(tab === 'customers' ? r.customers : r.products)].sort((a, b) => (sort === 'rate' ? (b.rate ?? -Infinity) - (a.rate ?? -Infinity) : b[sort] - a[sort]));
+  const ranked = (xs: any[]) => priced(xs).filter((x) => x.margin > 0).slice(0, 8).map((x) => ({ label: x.name, value: x.margin, detail: rate(x.rate) }));
+  const weakest = (xs: any[]) => [...priced(xs)].sort((a, b) => a.margin - b.margin).slice(0, 6);
+
+  return <>
+    <div className="kpis report-kpis">
+      <div className="card kpi"><div className="l">Ventes HT</div><div className="v">{fcfa(t.salesHt)}</div><div className="small muted">factures et caisse, avoirs et retours déduits</div></div>
+      <div className="card kpi"><div className="l">Coût des ventes</div><div className="v">{fcfa(t.cost)}</div><div className="small muted">{costNote(t) || 'au coût moyen du stock'}</div></div>
+      <div className={`card kpi result ${t.margin < 0 ? 'neg' : ''}`}><div className="l">Marge réalisée</div><div className="v">{fcfa(t.margin)}</div><div className="small muted">taux de marge : {rate(t.rate)}</div></div>
+      <div className={`card kpi ${losses.customers + losses.products ? 'result neg' : ''}`}><div className="l">Marge négative</div>
+        <div className="v">{losses.customers + losses.products ? `${losses.customers} client${losses.customers > 1 ? 's' : ''} · ${losses.products} article${losses.products > 1 ? 's' : ''}` : 'Aucune'}</div>
+        <div className="small muted">vendus en dessous de leur coût sur la période</div></div>
+    </div>
+
+    <div className="report-grid">
+      <section className="card"><header><h2>Clients les plus rentables</h2><span className="small muted">marge réalisée</span></header>
+        {ranked(r.customers).length ? <RankedBars items={ranked(r.customers)} /> : <Empty>Aucune marge positive sur la période.</Empty>}</section>
+      <section className="card"><header><h2>Clients les moins rentables</h2><span className="small muted">marge la plus faible</span></header>
+        {weakest(r.customers).length ? <Weakest items={weakest(r.customers)} /> : <Empty>Aucune vente sur la période.</Empty>}</section>
+      <section className="card"><header><h2>Articles les plus rentables</h2><span className="small muted">marge réalisée</span></header>
+        {ranked(r.products).length ? <RankedBars items={ranked(r.products)} /> : <Empty>Aucune marge positive sur la période.</Empty>}</section>
+      <section className="card"><header><h2>Articles les moins rentables</h2><span className="small muted">marge la plus faible</span></header>
+        {weakest(r.products).length ? <Weakest items={weakest(r.products)} /> : <Empty>Aucune vente sur la période.</Empty>}</section>
+    </div>
+
+    <section className="card">
+      <header><h2>Détail</h2>
+        <div className="row no-print">
+          <div className="seg" role="group" aria-label="Détail par"><button type="button" aria-pressed={tab === 'customers'} onClick={() => setTab('customers')}>Par client</button><button type="button" aria-pressed={tab === 'products'} onClick={() => setTab('products')}>Par article</button></div>
+          <select className="input" style={{ width: 'auto' }} aria-label="Trier par" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+            <option value="margin">Trier par marge</option><option value="rate">Trier par taux de marge</option><option value="salesHt">Trier par ventes</option></select>
+        </div></header>
+      {rows.length ? <div className="table-wrap"><table>
+        <thead><tr><th>{tab === 'customers' ? 'Client' : 'Article'}</th>{tab === 'products' && <th className="n">Quantité</th>}<th className="n">Ventes HT</th><th className="n">Coût</th><th className="n">Marge</th><th className="n">Taux</th></tr></thead>
+        <tbody>{rows.map((x: any) => (
+          <tr key={`${x.id}:${x.name}`}>
+            <td><b>{x.name}</b><div className="small muted">{[x.code, tab === 'customers' ? `${x.documents} document${x.documents > 1 ? 's' : ''}` : null, costNote(x)].filter(Boolean).join(' · ')}</div></td>
+            {tab === 'products' && <td className="n">{qty(x.quantity)}{x.unit ? ` ${x.unit}` : ''}</td>}
+            <td className="n">{fcfa(x.salesHt)}</td><td className="n">{fcfa(x.cost)}</td>
+            <td className={`n${x.margin < 0 ? ' neg' : ''}`}><b>{fcfa(x.margin)}</b></td>
+            <td className={`n${x.rate !== null && x.rate < 0 ? ' neg' : ''}`}>{rate(x.rate)}</td>
+          </tr>))}</tbody>
+      </table></div> : <Empty>Aucune vente sur la période.</Empty>}
+      <p className="small muted" style={{ marginBottom: 0 }}>Coût réel : sorties de stock au coût moyen. À défaut (service, article non suivi en stock), coût estimé au prix d’achat de la fiche article. Les lignes libres et les articles sans prix d’achat ont un coût inconnu : elles comptent dans les ventes mais pas dans le taux de marge.</p>
+    </section>
   </>;
 }

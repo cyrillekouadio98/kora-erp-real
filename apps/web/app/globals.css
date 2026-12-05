@@ -1477,3 +1477,10 @@ table.analytic th:last-child, table.analytic td:last-child { background: var(--s
 .approval-history { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .approval-level { align-items: flex-end; }
 .approval-level .field { flex: 1; min-width: 180px; }
+
+/* Rentabilité : les moins rentables */
+.weakest { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.weakest li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.weakest li:last-child { border-bottom: 0; }
+.weakest b { white-space: nowrap; }
+.weakest b.neg { color: var(--crit); }

@@ -145,6 +145,10 @@ export const FEATURES: FeatureDef[] = [
     description: "Paliers de montant TTC confiés chacun à un rôle (par ex. responsable dès 500 000 FCFA, direction dès 5 000 000 FCFA) : au-delà, le bon de commande ou la facture fournisseur doit être approuvé palier par palier avant d'être validé ; les valideurs sont prévenus par e-mail et chaque accord ou refus est conservé.",
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT purchase_approvals_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
+  {
+    key: 'profitability', version: '1.6', label: 'Rentabilité par client et par article',
+    description: "Marge réalisée sur une période (chiffre d'affaires HT moins coût des articles vendus au coût moyen du stock, ou prix d'achat à défaut) par client et par article, avec les plus et les moins rentables et les ventes à perte.",
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);
