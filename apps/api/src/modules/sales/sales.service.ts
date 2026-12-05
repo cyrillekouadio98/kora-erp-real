@@ -17,6 +17,7 @@ import { convertLines, fxDocColumns, PaymentAmounts, paymentAmounts, resolveFx, 
 import { logoDataUrl } from '../companies/company-logo';
 import { MailService } from '../mail/mail.service';
 import { StockService } from '../stock/stock.service';
+import { fneView } from './fne.service';
 import { TreasuryService } from '../treasury/treasury.service';
 
 /** Acceptation des devis en ligne depuis le lien de consultation. */
@@ -236,7 +237,7 @@ export class SalesService {
       totalHt: Number(d.total_ht), totalVat: Number(d.total_vat), totalTtc: Number(d.total_ttc), paidAmount: Number(d.paid_amount), creditedAmount: Number(d.credited_amount), refundedAmount: Number(d.refunded_amount),
       refunds: refunds.map((r) => ({ ...r, amount: Number(r.amount) })),
       ...(d.type === 'invoice' ? balance(d) : { remaining: 0, refundDue: 0 }), sourceInvoiceId: d.source_invoice_id, vatBreakdown, reminders,
-      retention: retentionView(d), advanceRecovery: Number(d.advance_recovery ?? 0),
+      retention: retentionView(d), advanceRecovery: Number(d.advance_recovery ?? 0), fne: await fneView(d),
       related: related.map((r) => ({ ...r, totalTtc: Number(r.totalTtc) })),
       lines: lines.map((l) => ({ id: l.id, productId: l.product_id, description: l.description, quantity: Number(l.quantity), unit: l.unit, unitFactor: Number(l.unit_factor),
         unitPrice: Number(l.unit_price), discountPct: Number(l.discount_pct), discountAmount: Number(l.discount_amount), vatRate: Number(l.vat_rate), totalHt: Number(l.total_ht), totalVat: Number(l.total_vat),
@@ -398,6 +399,7 @@ export class SalesService {
   async resetToDraft(t: TenantInfo, id: string) {
     await this.db.tenant(t.ctx, async (trx) => {
       const d = await this.doc(trx, id, true);
+      if (d.fne_reference) throw conflict(`${d.type === 'invoice' ? 'La facture' : "L'avoir"} ${d.number} est certifié${d.type === 'invoice' ? 'e' : ''} FNE (${d.fne_reference}) : ${d.type === 'invoice' ? 'corrigez-la par un avoir' : 'il ne peut plus être remis en brouillon'}.`, 'fne_certified');
       if (d.type === 'credit_note') return this.resetCreditNote(trx, t, d);
       if (d.type !== 'invoice') throw conflict('Seule une facture ou un avoir se remet en brouillon.', 'invalid_state');
       if (d.status === 'draft') throw conflict('Cette facture est déjà en brouillon.', 'already_draft');
@@ -663,7 +665,7 @@ export class SalesService {
       return {
         company, type: v.type, number: v.number, status: v.status, issueDate: v.issueDate, dueDate: v.dueDate, validUntil: v.validUntil, deliveryDate: v.deliveryDate, customerRef: v.customerRef, customer: v.customer, notes: v.notes,
         lines: v.lines, vatBreakdown: v.vatBreakdown, totalHt: v.totalHt, totalVat: v.totalVat, totalTtc: v.totalTtc, paidAmount: v.paidAmount,
-        creditedAmount: v.creditedAmount, remaining: v.remaining, lastPaidOn: v.lastPaidOn, fx: v.fx, retention: v.retention,
+        creditedAmount: v.creditedAmount, remaining: v.remaining, lastPaidOn: v.lastPaidOn, fx: v.fx, retention: v.retention, fne: v.fne,
         payments: v.payments.map((p) => ({ paidOn: p.paidOn, amount: p.amount, fx: p.fx ? { amount: p.fx.amount } : null })),
         quote: await this.quoteDecision(tt, await this.doc(tt, share.document_id)),
       };

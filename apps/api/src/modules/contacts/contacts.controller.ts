@@ -32,11 +32,13 @@ const ContactSchema = z.object({
   priceListId: z.string().uuid({ message: 'Liste de prix inconnue' }).nullable().optional(),
   /** Commercial attitré du client (fonctionnalité « Commissions ») ; repris sur ses nouvelles pièces. */
   salespersonId: z.string().uuid({ message: 'Commercial inconnu' }).nullable().optional(),
+  /** Administration publique (ministère, collectivité, établissement public) : facturée en B2G sur la plateforme FNE. */
+  publicBody: z.boolean().optional(),
 }).strict();
 
 const COLUMNS = {
   kind: 'kind', legalType: 'legal_type', name: 'name', taxId: 'tax_id', rccm: 'rccm', email: 'email', phone: 'phone',
-  address: 'address', city: 'city', notes: 'notes', countryCode: 'country_code', paymentTermsDays: 'payment_terms_days', siteId: 'site_id', priceListId: 'price_list_id', salespersonId: 'salesperson_id',
+  address: 'address', city: 'city', notes: 'notes', countryCode: 'country_code', paymentTermsDays: 'payment_terms_days', siteId: 'site_id', priceListId: 'price_list_id', salespersonId: 'salesperson_id', publicBody: 'public_body',
 } as const;
 
 /** Préfixe de numérotation automatique selon le type de tiers. */
@@ -44,7 +46,7 @@ const PREFIX = { customer: 'CLI', supplier: 'FRS', both: 'TIE' } as const;
 
 const SELECT = [
   'id', 'code', 'kind', 'legal_type as legalType', 'name', 'tax_id as taxId', 'rccm', 'email', 'phone', 'address', 'city',
-  'country_code as countryCode', 'payment_terms_days as paymentTermsDays', 'notes', 'site_id as siteId', 'price_list_id as priceListId', 'salesperson_id as salespersonId', 'archived_at as archivedAt', 'created_at as createdAt', 'updated_at as updatedAt',
+  'country_code as countryCode', 'payment_terms_days as paymentTermsDays', 'notes', 'site_id as siteId', 'price_list_id as priceListId', 'salesperson_id as salespersonId', 'public_body as publicBody', 'archived_at as archivedAt', 'created_at as createdAt', 'updated_at as updatedAt',
 ] as const;
 
 const ListQuery = z.object({
@@ -262,7 +264,7 @@ export class ContactsController {
       if (before.archived_at) throw conflict('Ce contact est archivé : restaurez-le avant de le modifier.', 'contact_archived');
       const patch = toColumns(input);
       // Simple affectation à un site : pas d'exigence de fiche complète (anciens contacts incomplets).
-      if (Object.keys(input).some((k) => !['siteId', 'priceListId', 'salespersonId'].includes(k))) assertComplete({ ...before, ...patch });
+      if (Object.keys(input).some((k) => !['siteId', 'priceListId', 'salespersonId', 'publicBody'].includes(k))) assertComplete({ ...before, ...patch });
       if (input.siteId !== undefined) await this.assertSite(trx, t, input.siteId);
       await this.assertPriceList(trx, t, input.priceListId);
       await assertSalesperson(trx, t, input.salespersonId, before.salesperson_id);

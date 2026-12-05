@@ -125,6 +125,8 @@ export interface ContactTable {
   site_id: ColumnType<string | null, string | null | undefined, string | null>; created_by: string | null; created_at: Generated<Date>; updated_at: Generated<Date>;
   price_list_id?: string | null;
   salesperson_id?: string | null;
+  /** Administration publique : facturée en B2G sur la plateforme FNE. */
+  public_body?: Generated<boolean>;
 }
 
 type DateCol = ColumnType<string, string | undefined, string>;
@@ -165,8 +167,16 @@ export interface SalesDocumentTable {
   online_decision_at?: TsNullable; online_decision_name?: string | null; online_decision_comment?: string | null;
   project_id?: string | null;
   retention_pct?: NumNullable; retention_amount?: NumDefault; retention_released_at?: TsNullable; retention_held?: ColumnType<string, never, never>; advance_recovery?: NumDefault;
+  fne_reference?: string | null; fne_verify_url?: string | null; fne_invoice_id?: string | null; fne_items?: ColumnType<unknown, string | null | undefined, string | null>;
+  fne_environment?: 'test' | 'prod' | null; fne_template?: FneTemplate | null; fne_payment_method?: string | null; fne_amount?: NumNullable; fne_certified_at?: TsNullable; fne_certified_by?: string | null;
   validated_at: TsNullable; validated_by: string | null; created_by: string | null; created_at: Generated<Date>; updated_at: Generated<Date>;
 }
+export type FneTemplate = 'B2B' | 'B2C' | 'B2G' | 'B2F';
+export interface FneSettingsTable {
+  company_id: string; environment: Generated<'test' | 'prod'>; api_key_enc: string | null; api_key_hint: string | null; zero_vat_code: Generated<'TVAC' | 'TVAD'>;
+  sticker_balance: number | null; sticker_warning: Generated<boolean>; balance_at: TsNullable; updated_by: string | null; updated_at: Generated<Date>;
+}
+export interface FneSiteTable { company_id: string; site_id: string; establishment: string; point_of_sale: string; }
 export interface SalesDocumentLineTable {
   company_id: string; id: Generated<string>; document_id: string; position: number; product_id: string | null; description: string;
   quantity: Num; unit: string | null; unit_price: Num; discount_pct: NumDefault; discount_amount: NumDefault; list_price?: NumNullable; vat_rate: Num; total_ht: Num; total_vat: Num;
@@ -479,6 +489,7 @@ export interface ProjectTimeEntryTable {
 }
 export interface DB {
   project: ProjectTable; project_milestone: ProjectMilestoneTable; project_cost_rate: ProjectCostRateTable; project_time_entry: ProjectTimeEntryTable;
+  fne_settings: FneSettingsTable; fne_site: FneSiteTable;
   user_account: UserAccountTable; platform_role_assignment: PlatformRoleAssignmentTable; user_session: UserSessionTable;
   company: CompanyTable; company_membership: CompanyMembershipTable; role: RoleTable; membership_role: MembershipRoleTable;
   invitation: InvitationTable; company_setup: CompanySetupTable; plan: PlanTable; plan_version: PlanVersionTable; subscription: SubscriptionTable;

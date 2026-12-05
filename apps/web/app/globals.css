@@ -1527,3 +1527,16 @@ table.analytic th:last-child, table.analytic td:last-child { background: var(--s
 .time-day td { background: var(--accent-soft); }
 .project-guarantees { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 14px; margin: 0; }
 .project-guarantees legend { padding: 0 6px; font-weight: 600; font-size: 14px; }
+
+/* Facture normalisée électronique (FNE) : sticker imprimé avec la pièce (QR code, logo, numéro FNE). */
+.fne-sticker { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 4px 0 12px; padding: 10px 12px; border: 1px solid var(--line, #d0d7de); border-radius: 8px; break-inside: avoid; }
+.fne-qr { width: 104px; height: 104px; image-rendering: pixelated; }
+.fne-logo { width: 96px; height: auto; border-radius: 4px; }
+.fne-ref { display: grid; gap: 2px; }
+.fne-ref b { font-size: 16px; letter-spacing: .03em; font-variant-numeric: tabular-nums; }
+.fne-test { font-size: 11px; font-weight: 700; color: #b45309; text-transform: uppercase; letter-spacing: .04em; }
+.fne-preview { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+.fne-preview dt { color: var(--muted, #667085); font-size: 13px; }
+.fne-preview dd { margin: 0; }
+@media print { .fne-sticker { border-color: #999; } }
+.fne-field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 600; color: var(--muted); }

@@ -3,12 +3,13 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useSession } from '@/components/session';
 import { ActivityField, Alert, Field, LogoField, useAction } from '@/components/ui';
+import { FneSettings } from '@/components/fne';
 
 const FIELDS: [string, string, boolean?][] = [['name', 'Raison sociale'], ['legalForm', 'Forme juridique (SARL, SA, SAS…)'], ['rccm', 'RCCM'], ['taxId', 'Numéro de compte contribuable (NCC)', true], ['taxRegime', 'Régime fiscal', true], ['address', 'Adresse'], ['city', 'Ville'], ['phone', 'Téléphone'], ['email', 'E-mail de contact']];
 const COLS: Record<string, string> = { name: 'name', legalForm: 'legal_form', rccm: 'rccm', taxId: 'tax_id', taxRegime: 'tax_regime', address: 'address', city: 'city', phone: 'phone', email: 'email', activity: 'activity' };
 
 export default function CompanyPage() {
-  const { can, ctx, refresh } = useSession();
+  const { can, ctx, has, refresh } = useSession();
   const [f, setF] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
   const [logo, setLogo] = useState<string | null>(null);
@@ -42,6 +43,7 @@ export default function CompanyPage() {
         {editable && <div><button className="btn primary" disabled={busy}>Enregistrer</button></div>}
         <p className="small muted" style={{ margin: 0 }}>Les informations fiscales ne sont modifiables qu'avec la permission « paramètres fiscaux ». Chaque modification est inscrite au journal d'audit.</p>
       </form>
+      {has('fne') && can('settings.tax') && <FneSettings editable={!ctx?.readOnly} />}
     </>
   );
 }

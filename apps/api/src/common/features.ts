@@ -169,6 +169,11 @@ export const FEATURES: FeatureDef[] = [
     description: "Chantiers, missions et prestations : facturation au forfait par jalons (acompte, situations, solde) ou en régie (heures × taux horaire, en fin de mois). Les employés saisissent leurs heures ; le coût réunit les heures, les factures fournisseurs, les notes de frais et les sorties de stock rattachées, d'où la marge de chaque projet.",
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT projects_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
+  {
+    key: 'fne', version: '1.6', label: 'Facture normalisée électronique (FNE)',
+    description: "Certification des factures et avoirs émis sur la plateforme FNE de la DGI par API : type de client déduit du tiers (B2B, B2C, B2G, B2F), sticker sur la facture (numéro FNE, QR code de vérification, logo), avoirs par quantités reprises, solde de stickers ; clé API chiffrée, environnement de test puis de production.",
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT fne_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);

@@ -9,6 +9,7 @@ import { SalesEditor } from '@/components/sales-editor';
 import { Alert, Field, PaidRows, Pill, useAction } from '@/components/ui';
 import { AccountSelect } from '@/components/account-select';
 import { FxNote, FxPaymentDetail, FxPaymentFields, presented } from '@/components/fx';
+import { FneCertify, FneSticker } from '@/components/fne';
 
 const LIST_HREF: Record<DocType, [string, string]> = { quote: ['/app/ventes/devis', 'Devis'], order: ['/app/ventes/commandes', 'Bons de commande'], invoice: ['/app/ventes/factures', 'Factures'], credit_note: ['/app/ventes/avoirs', 'Avoirs'] };
 
@@ -69,7 +70,8 @@ function reminderText(doc: any, company: any) {
 export default function SalesDocumentPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { can, ctx } = useSession();
+  const { can, ctx, has } = useSession();
+  const [certify, setCertify] = useState(false);
   const bank = !!ctx?.entitlements.modules.includes('bank');
   const [doc, setDoc] = useState<any>(null);
   const [company, setCompany] = useState<any>(null);
@@ -138,6 +140,8 @@ export default function SalesDocumentPage() {
           {isOpen && writable && can('sales.update') && <button className="btn" onClick={() => { setCopied(false); setRem({ channel: 'whatsapp', note: '', promisedOn: '', message: reminderText(doc, company), sendEmail: !!doc.contact.email, to: doc.contact.email ?? '' }); }}>Relancer</button>}
           {isOpen && writable && can('cash.create') &&
             <button className="btn primary" onClick={() => setPay({ amount: doc.remaining, ...(doc.fx ? { fxAmount: doc.fx.remaining } : {}), method: 'cash', paidOn: new Date().toISOString().slice(0, 10), reference: '' })}>Enregistrer un encaissement</button>}
+          {has('fne') && (isInvoice || isCredit) && doc.status !== 'draft' && !doc.fne && writable && can('sales.validate') &&
+            <button className="btn primary" onClick={() => setCertify(true)}>Certifier FNE</button>}
           {doc.status !== 'draft' && writable && can('sales.update') && <button className="btn" onClick={() => setSend({ to: doc.contact.email ?? '', message: '' })}>Envoyer par e-mail</button>}
           {doc.status !== 'draft' && <button className="btn" onClick={() => window.print()}>Imprimer / PDF</button>}
         </div>
@@ -176,6 +180,7 @@ export default function SalesDocumentPage() {
                 {isOrder && doc.customerRef && <div className="small">Votre référence : {doc.customerRef}</div>}
                 {isCredit && doc.related?.[0] && <div className="small">Sur la facture {doc.related[0].number}</div>}</div>
             </header>
+            <FneSticker fne={doc.fne} type={type} />
             <div className="doc-customer"><div className="small muted">Client</div><b>{doc.customer.name}</b>
               {doc.customer.address && <div className="small">{doc.customer.address}</div>}
               {doc.customer.city && <div className="small">Ville : {doc.customer.city}</div>}
@@ -216,6 +221,8 @@ export default function SalesDocumentPage() {
             <tr key={r.id}><td>{date(r.date)}</td><td>{r.accountName}</td><td className="small muted">{r.reference}</td><td className="n">− {money(r.amount)}</td></tr>))}</tbody></table></div>
         </div>
       )}
+
+      {certify && <FneCertify doc={doc} onClose={() => setCertify(false)} onDone={(d) => { setDoc(d); setCertify(false); setNotice(`${DOC_LABEL[type]} ${doc.number} certifié${isInvoice ? 'e' : ''} FNE : ${d.fne?.reference}.`); }} />}
 
       {refund && (
         <div className="modal-back" onClick={() => setRefund(null)}>

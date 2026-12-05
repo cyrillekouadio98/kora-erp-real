@@ -94,12 +94,13 @@ export default function ContactsPage() {
     if (!multiSite) delete (body as any).siteId; else (body as any).siteId = edit.siteId || null;
     if (has('price_lists') && edit.kind !== 'supplier') (body as any).priceListId = edit.priceListId || null;
     if (has('commissions') && edit.kind !== 'supplier') (body as any).salespersonId = edit.salespersonId || null;
+    if (has('fne') && edit.kind !== 'supplier') (body as any).publicBody = !!edit.publicBody;
     const saved = edit.id ? await api(`/company/contacts/${edit.id}`, { method: 'PATCH', body }) : await api('/company/contacts', { body });
     if (logo !== undefined) await api(`/company/contacts/${saved.id}/logo`, { method: 'PUT', body: { logo } });
     setEdit(null); await load();
   });
   const toggleArchive = (c: any) => run(async () => { await api(`/company/contacts/${c.id}/${c.archivedAt ? 'restore' : 'archive'}`, { body: {} }); await load(); });
-  const open = (c: any) => { setLogo(undefined); setEdit(c.id ? Object.fromEntries(FIELDS.map((k) => [k, c[k] ?? EMPTY[k]]).concat([['id', c.id], ['logo', c.logo], ['code', c.code], ['initialKind', c.kind], ['priceListId', c.priceListId ?? ''], ['salespersonId', c.salespersonId ?? '']])) : c); };
+  const open = (c: any) => { setLogo(undefined); setEdit(c.id ? Object.fromEntries(FIELDS.map((k) => [k, c[k] ?? EMPTY[k]]).concat([['id', c.id], ['logo', c.logo], ['code', c.code], ['initialKind', c.kind], ['priceListId', c.priceListId ?? ''], ['salespersonId', c.salespersonId ?? ''], ['publicBody', !!c.publicBody]])) : c); };
   // Code attribué automatiquement selon le type de tiers : aperçu du prochain numéro pour un nouveau contact ou un changement de type.
   const [nextCode, setNextCode] = useState('');
   const codeKind = edit && (!edit.id || edit.kind !== edit.initialKind) ? edit.kind : null;
@@ -224,6 +225,8 @@ export default function ContactsPage() {
               {has('price_lists') && edit.kind !== 'supplier' && <label className="field">Liste de prix
                 <select className="input" value={edit.priceListId ?? ''} onChange={set('priceListId')}><option value="">Prix des articles</option>{priceLists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>}
             </div>
+            {has('fne') && edit.kind !== 'supplier' && <label className="row small"><input type="checkbox" checked={!!edit.publicBody} onChange={(e) => setEdit({ ...edit, publicBody: e.target.checked })} />
+              Administration publique (ministère, collectivité, établissement public) : facturée en B2G sur la plateforme FNE</label>}
             <p className="small muted" style={{ margin: 0 }}>* obligatoire {edit.legalType === 'company' ? 'pour une entreprise' : 'pour un particulier'}</p>
             <label className="field">Notes<textarea className="input" rows={3} value={edit.notes} onChange={set('notes')} /></label>
             <div className="row"><button className="btn primary" disabled={busy}>Enregistrer</button><button type="button" className="btn" onClick={() => setEdit(null)}>Annuler</button>

@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { api, errorMessage } from '@/lib/api';
 import { date, dateTime, DOC_LABEL, paymentStamp } from '@/lib/format';
 import { PaidRows } from '@/components/ui';
+import { FneSticker } from '@/components/fne';
 import { FxNote, presented } from '@/components/fx';
 
 /** Document consulté par son destinataire (lien reçu par e-mail), sans compte Kora. */
@@ -34,6 +35,7 @@ function PublicDocument() {
             {doc.type === 'order' && doc.deliveryDate && <div className="small">Livraison prévue le {date(doc.deliveryDate)}</div>}
             {doc.type === 'order' && doc.customerRef && <div className="small">Votre référence : {doc.customerRef}</div>}</div>
         </header>
+        <FneSticker fne={doc.fne} type={doc.type} />
         <div className="doc-customer"><div className="small muted">Client</div><b>{doc.customer.name}</b>
           {doc.customer.address && <div className="small">{doc.customer.address}</div>}
               {doc.customer.city && <div className="small">Ville : {doc.customer.city}</div>}

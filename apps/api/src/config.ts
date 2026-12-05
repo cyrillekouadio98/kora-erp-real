@@ -92,6 +92,15 @@ export const config = {
     /** Secret de POST /jobs/tick (tâches déclenchées par un planificateur externe) ; absent, la route n'existe pas. */
     cronSecret: process.env.CRON_SECRET || null,
   },
+  /**
+   * Plateforme FNE de la DGI. L'adresse de test est publique ; l'adresse de production est transmise par la DGI
+   * après validation de l'interfaçage : elle est fixée ici par l'équipe Kora (jamais saisie par une entreprise).
+   */
+  fne: {
+    testUrl: process.env.FNE_TEST_URL || 'http://54.247.95.108/ws',
+    prodUrl: process.env.FNE_PROD_URL || null,
+    timeoutMs: Number(process.env.FNE_TIMEOUT_MS ?? 30_000),
+  },
   /** Connexions par rôle et par instance : réduire sur un hébergement sans serveur (Vercel), où les instances se multiplient. */
   dbPoolMax: Number(process.env.DB_POOL_MAX ?? 20),
   isProd,
