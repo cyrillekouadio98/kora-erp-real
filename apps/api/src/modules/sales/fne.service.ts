@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { sql } from 'kysely';
 import QRCode from 'qrcode';
 import { config } from '../../config';
 import { decrypt, encrypt } from '../../common/crypto';
@@ -286,6 +287,96 @@ export class FneService {
     }
     if (!out.size) throw badRequest("L'avoir ne reprend aucun article.", undefined, 'fne_credit_empty');
     return [...out].map(([id, quantity]) => ({ id, quantity }));
+  }
+
+  // ------------------------------------------------------------------ tableau de bord, suivi et analyse
+  /** Pièces concernées par la FNE : factures et avoirs émis (ni brouillon, ni annulés). */
+  private certifiable(trx: TenantTrx) {
+    return trx.selectFrom('sales_document as d').where('d.type', 'in', ['invoice', 'credit_note']).where('d.status', 'not in', ['draft', 'cancelled']);
+  }
+
+  /** Tableau de bord : pièces certifiées, en attente et certifiées du jour, par type, avec le solde de stickers. */
+  async dashboard(t: TenantInfo) {
+    return this.db.tenant(t.ctx, async (trx) => {
+      const s = await this.settingsRow(trx);
+      const rows = await this.certifiable(trx).select((eb) => [
+        'd.type',
+        sql<string>`count(*) filter (where d.fne_reference is not null)`.as('certified'),
+        sql<string>`coalesce(sum(d.total_ttc) filter (where d.fne_reference is not null), 0)`.as('certified_amount'),
+        sql<string>`count(*) filter (where d.fne_reference is null)`.as('pending'),
+        sql<string>`coalesce(sum(d.total_ttc) filter (where d.fne_reference is null), 0)`.as('pending_amount'),
+        sql<string>`count(*) filter (where d.fne_certified_at >= date_trunc('day', now()))`.as('today'),
+        sql<string>`coalesce(sum(d.total_ttc) filter (where d.fne_certified_at >= date_trunc('day', now())), 0)`.as('today_amount'),
+      ]).groupBy('d.type').execute();
+      const block = (type: string) => {
+        const r = rows.find((x) => x.type === type);
+        const certified = Number(r?.certified ?? 0), pending = Number(r?.pending ?? 0);
+        return {
+          certified: { count: certified, amount: Number(r?.certified_amount ?? 0) }, pending: { count: pending, amount: Number(r?.pending_amount ?? 0) },
+          today: { count: Number(r?.today ?? 0), amount: Number(r?.today_amount ?? 0) },
+          rate: certified + pending ? Math.round((certified / (certified + pending)) * 100) : null,
+        };
+      };
+      const invoices = block('invoice'), creditNotes = block('credit_note');
+      return {
+        environment: s?.environment ?? 'test', keySet: !!s?.api_key_enc, stickerBalance: s?.sticker_balance ?? null, stickerWarning: s?.sticker_warning ?? false, balanceAt: s?.balance_at ?? null,
+        invoices, creditNotes,
+        // Chiffre d'affaires TTC net : factures moins avoirs.
+        totals: {
+          certified: invoices.certified.amount - creditNotes.certified.amount,
+          pending: invoices.pending.amount - creditNotes.pending.amount,
+          all: invoices.certified.amount + invoices.pending.amount - creditNotes.certified.amount - creditNotes.pending.amount,
+        },
+      };
+    });
+  }
+
+  /** Factures et avoirs émis, en attente de certification ou certifiés, les plus récents d'abord. */
+  async documents(t: TenantInfo, f: { status: 'pending' | 'certified'; type?: 'invoice' | 'credit_note'; q?: string; from?: string; to?: string }) {
+    return this.db.tenant(t.ctx, async (trx) => {
+      const rows = await this.certifiable(trx)
+        .innerJoin('site as s', (j) => j.onRef('s.id', '=', 'd.site_id').onRef('s.company_id', '=', 'd.company_id'))
+        .innerJoin('contact as c', (j) => j.onRef('c.id', '=', 'd.contact_id').onRef('c.company_id', '=', 'd.company_id'))
+        .select(['d.id', 'd.type', 'd.number', 'd.issue_date as issueDate', 'd.status', 'd.total_ttc as totalTtc', 's.name as siteName',
+          sql<string>`coalesce(nullif(d.customer->>'name', ''), c.name)`.as('customerName'),
+          'd.fne_reference as fneReference', 'd.fne_certified_at as certifiedAt', 'd.fne_template as template', 'd.fne_environment as environment', 'd.fne_payment_method as paymentMethod'])
+        .where('d.fne_reference', f.status === 'pending' ? 'is' : 'is not', null)
+        .$if(!!f.type, (q) => q.where('d.type', '=', f.type!))
+        .$if(!!f.from, (q) => q.where(f.status === 'pending' ? 'd.issue_date' : sql`d.fne_certified_at::date`, '>=', f.from!))
+        .$if(!!f.to, (q) => q.where(f.status === 'pending' ? 'd.issue_date' : sql`d.fne_certified_at::date`, '<=', f.to!))
+        .$if(!!f.q, (q) => q.where((eb) => eb.or([eb('d.number', 'ilike', `%${f.q}%`), eb('c.name', 'ilike', `%${f.q}%`), eb('d.fne_reference', 'ilike', `%${f.q}%`)])))
+        .orderBy(f.status === 'pending' ? 'd.issue_date' : 'd.fne_certified_at', 'desc').orderBy('d.number', 'desc').limit(500).execute();
+      return rows.map((r) => ({ ...r, totalTtc: Number(r.totalTtc) }));
+    });
+  }
+
+  /** Analyse des certifications depuis une date : par mois, par type de facturation, par mode de paiement et par site. */
+  async analysis(t: TenantInfo, from: string) {
+    return this.db.tenant(t.ctx, async (trx) => {
+      const base = () => this.certifiable(trx).where('d.fne_reference', 'is not', null).where(sql`d.fne_certified_at::date`, '>=', from);
+      const signed = sql<string>`coalesce(sum(case when d.type = 'credit_note' then -d.total_ttc else d.total_ttc end), 0)`;
+      const months = await base().select([
+        sql<string>`to_char(d.fne_certified_at, 'YYYY-MM')`.as('month'),
+        sql<string>`count(*) filter (where d.type = 'invoice')`.as('invoices'),
+        sql<string>`coalesce(sum(d.total_ttc) filter (where d.type = 'invoice'), 0)`.as('invoice_amount'),
+        sql<string>`count(*) filter (where d.type = 'credit_note')`.as('credit_notes'),
+        sql<string>`coalesce(sum(d.total_ttc) filter (where d.type = 'credit_note'), 0)`.as('credit_amount'),
+      ]).groupBy(sql`1`).orderBy(sql`1`).execute();
+      const by = async (col: any) => (await base().select([sql<string>`${col}`.as('key'), sql<string>`count(*)`.as('count'), signed.as('amount')]).groupBy(sql`1`).orderBy(sql`3`, 'desc').execute())
+        .map((r) => ({ key: r.key, count: Number(r.count), amount: Number(r.amount) }));
+      const bySite = await base().innerJoin('site as s', (j) => j.onRef('s.id', '=', 'd.site_id').onRef('s.company_id', '=', 'd.company_id'))
+        .select(['s.name as key', sql<string>`count(*)`.as('count'), signed.as('amount')]).groupBy('s.name').orderBy(sql`3`, 'desc').execute();
+      // Mois sans certification inclus, pour un graphique continu.
+      const list: string[] = [];
+      for (let d = new Date(`${from.slice(0, 7)}-01T00:00:00Z`); d <= new Date(); d.setUTCMonth(d.getUTCMonth() + 1)) list.push(d.toISOString().slice(0, 7));
+      return {
+        months: list.map((m) => { const r = months.find((x) => x.month === m);
+          return { month: m, invoices: Number(r?.invoices ?? 0), invoiceAmount: Number(r?.invoice_amount ?? 0), creditNotes: Number(r?.credit_notes ?? 0), creditAmount: Number(r?.credit_amount ?? 0) }; }),
+        byTemplate: await by(sql`d.fne_template`),
+        byPayment: await by(sql`coalesce(d.fne_payment_method, 'refund')`),
+        bySite: bySite.map((r) => ({ key: r.key, count: Number(r.count), amount: Number(r.amount) })),
+      };
+    });
   }
 
   /** Appel à la plateforme FNE (POST JSON, jeton « Bearer »), avec des erreurs lisibles. */

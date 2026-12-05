@@ -173,4 +173,36 @@ describe('Facture normalisée électronique (FNE)', () => {
     expect(fne.calls.length).toBe(calls);
     expect((await owner.agent.post(`/company/sales/documents/${cn.id}/reset-to-draft`)).body.error.code).toBe('fne_certified');
   });
+  it('tableau de bord, suivi et analyse : certifiées, en attente, du jour', async () => {
+    const certified = (await owner.agent.get('/company/fne/documents?status=certified')).body;
+    const pending = (await owner.agent.get('/company/fne/documents?status=pending')).body;
+    expect(certified.every((d: any) => d.fneReference)).toBe(true);
+    expect(pending.every((d: any) => !d.fneReference)).toBe(true);
+    const inv = certified.filter((d: any) => d.type === 'invoice'), cns = certified.filter((d: any) => d.type === 'credit_note');
+    expect(inv.find((d: any) => d.id === invoice)).toMatchObject({ customerName: 'SOLEMAR-CI', template: 'B2B', environment: 'test', paymentMethod: 'mobile-money' });
+    expect(cns).toHaveLength(1);
+    expect(pending.some((d: any) => d.type === 'credit_note')).toBe(true);
+    expect((await owner.agent.get('/company/fne/documents?status=pending&type=invoice')).body.every((d: any) => d.type === 'invoice')).toBe(true);
+    expect((await owner.agent.get('/company/fne/documents?status=certified&q=SOLEMAR')).body.length).toBeGreaterThan(0);
+
+    const sum = (l: any[]) => l.reduce((a, d) => a + d.totalTtc, 0);
+    const b = (await owner.agent.get('/company/fne/dashboard')).body;
+    expect(b).toMatchObject({ environment: 'test', keySet: true, stickerBalance: 170 });
+    expect(b.invoices.certified).toEqual({ count: inv.length, amount: sum(inv) });
+    expect(b.invoices.today).toEqual(b.invoices.certified);
+    expect(b.creditNotes.certified).toEqual({ count: 1, amount: sum(cns) });
+    const pInv = pending.filter((d: any) => d.type === 'invoice');
+    expect(b.invoices.pending).toEqual({ count: pInv.length, amount: sum(pInv) });
+    expect(b.invoices.rate).toBe(Math.round((inv.length / (inv.length + pInv.length)) * 100));
+    expect(b.totals.certified).toBe(sum(inv) - sum(cns));
+
+    const a = (await owner.agent.get(`/company/fne/analysis?from=${new Date().toISOString().slice(0, 10)}`)).body;
+    expect(a.months).toHaveLength(1);
+    expect(a.months[0]).toMatchObject({ invoices: inv.length, creditNotes: 1 });
+    expect(a.byTemplate.reduce((x: number, r: any) => x + r.count, 0)).toBe(certified.length);
+    expect(a.bySite[0].amount).toBe(sum(inv) - sum(cns));
+    expect((await owner.agent.get('/company/fne/analysis')).status).toBe(400);
+    // Le commercial suit la FNE (lecture des ventes).
+    expect((await rep.get('/company/fne/dashboard')).status).toBe(200);
+  });
 });

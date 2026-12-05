@@ -166,6 +166,10 @@ export const APPS: App[] = [
     { href: '/app/ventes/projets', label: 'Projets', feature: 'projects' },
     { href: '/app/ventes/commissions', label: 'Commissions', feature: 'commissions' },
   ] },
+  { key: 'fne', label: 'FNE', href: '/app/fne', perm: 'sales.read', feature: 'fne', base: '/app/fne', pages: [
+    { href: '/app/fne', label: 'Tableau de bord' }, { href: '/app/fne/certification', label: 'Certification' }, { href: '/app/fne/analyse', label: 'Analyse' },
+    { href: '/app/fne/parametres', label: 'Paramètres', perm: 'settings.tax' },
+  ] },
   { key: 'crm', label: 'CRM', href: '/app/crm', perm: 'sales.read', feature: 'crm', base: '/app/crm', pages: [
     { href: '/app/crm', label: 'Opportunités' }, { href: '/app/crm/actions', label: 'Actions à faire' }, { href: '/app/crm/analyse', label: 'Analyse' },
   ] },
@@ -225,7 +229,7 @@ export const appLabel = (a: { key: string; label: string }, activity?: string) =
 
 /** Teinte (degrés HSL) de chaque application, reprise de la couleur dominante de son icône : elle colore l'intérieur du module. */
 export const APP_HUE: Record<string, number> = {
-  dashboard: 262, daily: 32, sales: 22, crm: 330, pos: 340, purchases: 172, treasury: 40, reports: 222, accounting: 206, stock: 318, calendar: 214, products: 2,
+  dashboard: 262, fne: 26, daily: 32, sales: 22, crm: 330, pos: 340, purchases: 172, treasury: 40, reports: 222, accounting: 206, stock: 318, calendar: 214, products: 2,
   contacts: 296, employees: 212, leave: 192, evaluations: 44, payroll: 152, me: 172, expenses: 168, messages: 250, tasks: 248, timesheet: 28, sites: 22, company: 206, users: 280,
   roles: 44, billing: 172, odoo: 280, emails: 2, audit: 214, support: 2, security: 152, manual: 196,
 };
@@ -247,5 +251,7 @@ export const currentApp = (path: string) => {
 };
 
 export function AppIcon({ name, size = 62 }: { name: string; size?: number }) {
+  // FNE : logo officiel de la facture normalisée électronique de la DGI.
+  if (name === 'fne') return <img src="/fne-logo-blanc.png" alt="" aria-hidden="true" width={size * 1.15} height={size * 1.15} style={{ objectFit: 'contain', borderRadius: 6 }} />;
   return <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">{ICONS[name]}</svg>;
 }

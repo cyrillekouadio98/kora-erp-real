@@ -1540,3 +1540,48 @@ table.analytic th:last-child, table.analytic td:last-child { background: var(--s
 .fne-preview dd { margin: 0; }
 @media print { .fne-sticker { border-color: #999; } }
 .fne-field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 600; color: var(--muted); }
+
+/* Application FNE : tableau de bord de la facture normalisée électronique (logo FNE, tuiles par état, totaux). */
+.app-ico img { max-width: 74%; max-height: 74%; }
+.app-title-ico img { max-width: 30px; max-height: 30px; }
+.fne-dash { display: grid; gap: 18px; }
+.fne-hero { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.fne-hero h1 { margin: 0 0 6px; color: #f08a1c; text-transform: uppercase; font-size: clamp(20px, 2.6vw, 30px); letter-spacing: .01em; line-height: 1.15; }
+.shell.module .fne-hero h1::before { display: none; }
+.fne-hero-logo { width: 110px; height: auto; flex: none; }
+.fne-quick { padding: 0; overflow: hidden; }
+.fne-quick h2 { margin: 0; padding: 14px 20px; background: #24872a; color: #fff; font-size: 18px; }
+.fne-quick-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px 28px; padding: 18px 20px; }
+.fne-quick-row .btn { font-weight: 600; }
+.fne-balance { display: grid; padding: 8px 22px; border-radius: 999px; background: #fff6dc; border: 1px solid #f4cf6d; color: #8a5a00; line-height: 1.25; }
+.fne-balance small { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.fne-h { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; text-transform: uppercase; font-size: 20px; color: #6b3f63; }
+.fne-h.credit { color: #c63b30; }
+.fne-block:last-child .fne-h { color: #f08a1c; }
+.fne-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 18px; }
+.fne-tile { display: grid; justify-items: center; gap: 6px; padding: 18px 18px 16px; background: var(--surface); border: 1.5px solid; border-radius: 6px; text-align: center; --c: #24872a; border-color: var(--c); }
+.fne-tile.wait { --c: #c98a00; } .fne-tile.today { --c: #1f8fb0; } .fne-tile.rate { --c: #6b3f63; }
+.fne-tile-ico { width: 50px; height: 50px; color: var(--c); }
+.fne-tile-ico svg { width: 100%; height: 100%; }
+.fne-tile.wait .fne-tile-ico, .fne-tile.wait .fne-tile-v { color: #8a6000; }
+.fne-tile-v { font-size: 24px; color: var(--c); font-variant-numeric: tabular-nums; }
+.fne-tile-l { font-weight: 600; font-size: 16px; }
+.fne-tile-a { color: var(--muted); font-variant-numeric: tabular-nums; }
+.fne-tile-bar { display: block; width: 100%; height: 6px; margin-top: 8px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.fne-tile-bar > span { display: block; height: 100%; background: var(--c, var(--accent)); border-radius: 3px; }
+.fne-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
+.fne-total { display: grid; justify-items: center; gap: 6px; padding: 24px 18px; border-radius: 4px; text-align: center; color: #fff; }
+.fne-total b { font-size: 24px; font-variant-numeric: tabular-nums; }
+.fne-total span:not(.fne-total-ico) { font-size: 16px; }
+.fne-total small { opacity: .92; }
+.fne-total-ico { width: 54px; height: 54px; }
+.fne-total.certified { background: linear-gradient(135deg, #e06d00, #f29a1c); }
+.fne-total.pending { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.fne-total.pending small { color: var(--muted); }
+.fne-total.all { background: linear-gradient(135deg, #1d7a24, #2f9e3a); }
+.fne-bulk { align-items: center; }
+.fne-progress { display: grid; gap: 4px; font-weight: 600; --c: var(--accent); }
+@media (prefers-color-scheme: dark) {
+  .fne-balance { background: #3a2c08; border-color: #7a5a14; color: #f4cf6d; }
+  .fne-h { color: #d9a6cf; } .fne-tile.rate { --c: #c98bbd; } .fne-tile.wait .fne-tile-ico, .fne-tile.wait .fne-tile-v { color: #e0a82a; }
+}
