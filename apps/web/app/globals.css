@@ -1327,3 +1327,12 @@ table.dsf th.c { text-align: center; }
 .dsf-checks .dot { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; background: var(--ok, #1d8a4e); }
 .dsf-checks li.warn .dot { background: var(--warn, #d08a1a); }
 .dsf-checks li.bad .dot { background: var(--crit); }
+
+/* Comptabilité analytique */
+table.analytic tr.sub td { font-weight: 600; background: var(--surface-2); }
+table.analytic tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
+table.analytic td.neg { color: var(--crit); }
+table.analytic th:last-child, table.analytic td:last-child { background: var(--surface-2); }
+.analytic-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; align-items: start; }
+.analytic-alloc tr.selected td { background: var(--surface-2); }
+.analytic-alloc .pill { margin: 0 4px 2px 0; }

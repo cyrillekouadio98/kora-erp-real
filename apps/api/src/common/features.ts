@@ -107,6 +107,11 @@ export const FEATURES: FeatureDef[] = [
     key: 'dsf_help', version: '1.6', label: 'Aide à la DSF',
     description: "Préparation de la déclaration statistique et fiscale : fiche d'identification, bilan actif et passif, compte de résultat aux références de la liasse SYSCOHADA révisé (N et N-1), note sur l'actif immobilisé et les amortissements, contrôles de cohérence, impression et export Excel.",
   },
+  {
+    key: 'analytics', version: '1.6', label: 'Comptabilité analytique',
+    description: "Axes analytiques (activité, projet, site…) et leurs sections, ventilation des charges et des produits validés (ligne entière ou répartie), règles de ventilation automatique par compte, résultat analytique par section avec le non-ventilé, impression et export.",
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT analytics_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);

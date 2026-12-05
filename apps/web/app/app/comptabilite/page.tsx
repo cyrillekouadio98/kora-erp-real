@@ -11,12 +11,13 @@ import { Lettering } from '@/components/lettering';
 import { YearEnd } from '@/components/year-end';
 import { Clip, EntryAttachments } from '@/components/entry-attachments';
 import { SageExportButton } from '@/components/sage-export';
+import { AnalyticsAllocation, AnalyticsReport, AnalyticsSetup } from '@/components/analytics';
 import { CounterpartSelect } from '@/components/opening-counterpart';
 import { Alert, Field, Pill, useAction } from '@/components/ui';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const yearStart = () => `${today().slice(0, 4)}-01-01`;
-const TABS = [['entries', 'Écritures'], ['ledger', 'Grand livre'], ['lettering', 'Lettrage'], ['balance', 'Balances'], ['sheet', 'Bilan'], ['sig', 'Soldes de gestion'], ['result', 'Compte de résultat'], ['cashflow', 'Flux de trésorerie'], ['dsf', 'Aide à la DSF'],
+const TABS = [['entries', 'Écritures'], ['ledger', 'Grand livre'], ['lettering', 'Lettrage'], ['balance', 'Balances'], ['sheet', 'Bilan'], ['sig', 'Soldes de gestion'], ['result', 'Compte de résultat'], ['cashflow', 'Flux de trésorerie'], ['dsf', 'Aide à la DSF'], ['analytic', 'Résultat analytique'], ['allocation', 'Ventilation'], ['axes', 'Axes et sections'],
   ['vat', 'TVA'], ['assets', 'Immobilisations'], ['adjustments', 'Régularisations'], ['closing', 'Clôture d\u2019exercice'], ['chart', 'Plan comptable'], ['formation', 'Constitution']] as const;
 type Tab = (typeof TABS)[number][0];
 /** Vues regroupées par thème : un groupe à plusieurs vues s'ouvre en menu déroulant. */
@@ -24,6 +25,7 @@ const GROUPS: { label: string; tabs: Tab[] }[] = [
   { label: 'Opérations', tabs: ['entries', 'lettering', 'assets'] },
   { label: 'Livres', tabs: ['ledger', 'balance'] },
   { label: 'États financiers', tabs: ['sheet', 'result', 'sig', 'cashflow', 'dsf'] },
+  { label: 'Analytique', tabs: ['analytic', 'allocation', 'axes'] },
   { label: 'TVA', tabs: ['vat'] },
   { label: 'Fin d\u2019exercice', tabs: ['adjustments', 'closing'] },
   { label: 'Configuration', tabs: ['chart', 'formation'] },
@@ -149,8 +151,8 @@ export default function AccountingPage() {
       <p className="small muted no-print" style={{ margin: 0 }}>Les factures, avoirs, règlements et mouvements de trésorerie sont comptabilisés automatiquement selon le plan SYSCOHADA révisé. Saisissez ici les opérations diverses (reclassements, amortissements, salaires…).</p>
 
       <div className="row no-print" style={{ gap: 6 }}>
-        <TabMenu tab={tab} onPick={setTab} visible={(k) => (k !== 'assets' || has('fixed_assets')) && (k !== 'lettering' || has('lettering')) && (k !== 'cashflow' || has('cash_flow')) && (k !== 'dsf' || has('dsf_help')) && (k !== 'adjustments' || has('year_end_adjustments'))} />
-        {!['chart', 'vat', 'sheet', 'closing', 'formation', 'lettering', 'adjustments', 'dsf'].includes(tab) && <div className="row" style={{ marginLeft: 'auto', gap: 8 }}>
+        <TabMenu tab={tab} onPick={setTab} visible={(k) => (k !== 'assets' || has('fixed_assets')) && (k !== 'lettering' || has('lettering')) && (k !== 'cashflow' || has('cash_flow')) && (k !== 'dsf' || has('dsf_help')) && (!['analytic', 'allocation', 'axes'].includes(k) || has('analytics')) && (k !== 'adjustments' || has('year_end_adjustments'))} />
+        {!['chart', 'vat', 'sheet', 'closing', 'formation', 'lettering', 'adjustments', 'dsf', 'axes'].includes(tab) && <div className="row" style={{ marginLeft: 'auto', gap: 8 }}>
           <Field label="Du" type="date" value={period.from} onChange={(e) => setPeriod({ ...period, from: e.target.value })} />
           <Field label="Au" type="date" value={period.to} onChange={(e) => setPeriod({ ...period, to: e.target.value })} />
         </div>}
@@ -165,6 +167,9 @@ export default function AccountingPage() {
       {tab === 'sheet' && <BalanceSheet version={version} />}
       {tab === 'cashflow' && has('cash_flow') && <CashFlow period={period} version={version} />}
       {tab === 'dsf' && has('dsf_help') && <Dsf version={version} />}
+      {tab === 'analytic' && has('analytics') && <AnalyticsReport period={period} version={version} />}
+      {tab === 'allocation' && has('analytics') && <AnalyticsAllocation period={period} version={version} editable={writable && can('accounting.validate')} onChange={changed} />}
+      {tab === 'axes' && has('analytics') && <AnalyticsSetup accounts={accounts} editable={writable && can('accounting.admin')} onChange={changed} />}
       {tab === 'sig' && <ManagementBalances period={period} version={version} />}
       {tab === 'assets' && has('fixed_assets') && <FixedAssets changed={changed} />}
       {tab === 'adjustments' && has('year_end_adjustments') && <YearEnd accounts={accounts} canCreate={writable && can('accounting.create')} canPost={writable && can('accounting.validate')} canCancel={writable && can('accounting.reverse')} canDelete={writable && can('accounting.cancel')} onChange={changed} />}

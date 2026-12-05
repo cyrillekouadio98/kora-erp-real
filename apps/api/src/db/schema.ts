@@ -391,6 +391,10 @@ export interface JournalAttachmentTable {
   company_id: string; id: Generated<string>; entry_id: string; file_name: string; mime: string; size: number; data: Buffer; uploaded_by: string | null; created_at: Generated<Date>;
 }
 export interface LetteringLineTable { company_id: string; line_id: string; lettering_id: string; }
+export interface AnalyticAxisTable { company_id: string; id: Generated<string>; name: string; archived_at: TsNullable; created_at: Generated<Date>; }
+export interface AnalyticSectionTable { company_id: string; id: Generated<string>; axis_id: string; code: string; name: string; archived_at: TsNullable; created_at: Generated<Date>; }
+export interface AnalyticAllocationTable { company_id: string; id: Generated<string>; line_id: string; axis_id: string; section_id: string; amount: Num; auto: Generated<boolean>; created_by: string | null; created_at: Generated<Date>; }
+export interface AnalyticRuleTable { company_id: string; id: Generated<string>; axis_id: string; account: string; section_id: string; created_at: Generated<Date>; }
 export interface ConversationTable {
   company_id: string; id: Generated<string>; kind: 'direct' | 'group' | 'channel'; title: string | null; scope: 'company' | 'department' | 'team' | null; scope_value: string | null;
   direct_key: string | null; created_by_employee_id: string | null; last_message_at: TsNullable; archived_at: TsNullable; created_at: Generated<Date>;
@@ -420,6 +424,6 @@ export interface DB {
   stock_movement: StockMovementTable; warehouse: WarehouseTable; stock_level: StockLevelTable; stock_document: StockDocumentTable; stock_document_line: StockDocumentLineTable;
   employee: EmployeeTable; employee_photo: EmployeePhotoTable; contact_logo: ContactLogoTable; company_logo: CompanyLogoTable; site: SiteTable; appointment: AppointmentTable; appointment_attendee: AppointmentAttendeeTable; evaluation_campaign: EvaluationCampaignTable; evaluation: EvaluationTable; payroll_settings: PayrollSettingsTable; payroll_run: PayrollRunTable; payslip: PayslipTable;
   email_message: EmailMessageTable; platform_mail_settings: PlatformMailSettingsTable; company_feature: CompanyFeatureTable; company_module: CompanyModuleTable; stock_lot: StockLotTable; product_unit: ProductUnitTable; price_list: PriceListTable; price_list_item: PriceListItemTable; bank_statement_line: BankStatementLineTable; fixed_asset: FixedAssetTable; fixed_asset_depreciation: FixedAssetDepreciationTable; opportunity: OpportunityTable; opportunity_activity: OpportunityActivityTable; dunning_settings: DunningSettingsTable; expense_claim: ExpenseClaimTable; expense_receipt: ExpenseReceiptTable; stock_movement_lot: StockMovementLotTable; password_reset: PasswordResetTable; document_share: DocumentShareTable; fiscal_year_closing: FiscalYearClosingTable; leave_request: LeaveRequestTable;
-  task: TaskTable; task_item: TaskItemTable; task_comment: TaskCommentTable; lettering: LetteringTable; lettering_line: LetteringLineTable; year_end_adjustment: YearEndAdjustmentTable; journal_attachment: JournalAttachmentTable;
+  task: TaskTable; task_item: TaskItemTable; task_comment: TaskCommentTable; lettering: LetteringTable; lettering_line: LetteringLineTable; analytic_axis: AnalyticAxisTable; analytic_section: AnalyticSectionTable; analytic_allocation: AnalyticAllocationTable; analytic_rule: AnalyticRuleTable; year_end_adjustment: YearEndAdjustmentTable; journal_attachment: JournalAttachmentTable;
   conversation: ConversationTable; conversation_message: ConversationMessageTable; conversation_member: ConversationMemberTable; announcement: AnnouncementTable; announcement_recipient: AnnouncementRecipientTable; message_attachment: MessageAttachmentTable;
 }
