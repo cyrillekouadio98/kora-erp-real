@@ -127,6 +127,10 @@ export const FEATURES: FeatureDef[] = [
     description: "Page d'accueil de la comptabilité : trésorerie, créances, dettes, résultat de l'exercice et TVA due ; travaux en attente (brouillons, opérations non comptabilisées, comptes d'attente, rapprochement bancaire, lettrage, déclarations du mois, périodes et exercice à clôturer) ; balance âgée clients et fournisseurs ; activité des six derniers mois.",
   },
   {
+    key: 'cash_forecast', version: '1.6', label: 'Trésorerie prévisionnelle',
+    description: "Solde de trésorerie projeté semaine par semaine sur 13 semaines ou mois par mois sur 12 mois : soldes actuels des comptes, encaissements des factures clients et paiements des factures fournisseurs à leur échéance (retards comptés dans la période en cours ou écartés), avec la période la plus tendue et le premier solde négatif.",
+  },
+  {
     key: 'multi_currency', version: '1.6', label: 'Multi-devises',
     description: "Devis, commandes et factures de vente ou d'achat en devise étrangère (euro, dollar…) avec leur cours ; cours de change de l'entreprise (parité fixe de l'euro) ; règlements en devise au cours du jour avec gains et pertes de change ; réévaluation des créances et dettes en devise à la clôture (écarts de conversion, provision des pertes latentes, extourne au 1er janvier).",
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT multi_currency_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,

@@ -1442,3 +1442,24 @@ table.analytic th:last-child, table.analytic td:last-child { background: var(--s
 .capture-form { display: grid; gap: 16px; min-width: 0; }
 .capture-read { display: grid; gap: 6px; }
 @media (max-width: 1000px) { .capture { grid-template-columns: 1fr; } .capture-file { position: static; } .capture-file iframe, .capture-file img { height: 50vh; } }
+
+/* Trésorerie prévisionnelle */
+.forecast-chart { width: 100%; height: auto; display: block; }
+.forecast-chart .zero { stroke: var(--line); stroke-width: 1; }
+.forecast-chart .hit { fill: transparent; cursor: pointer; }
+.forecast-chart .slot.open .hit, .forecast-chart .slot:hover .hit { fill: var(--accent-soft); opacity: .5; }
+.forecast-chart rect.in { fill: var(--ok); opacity: .8; }
+.forecast-chart rect.out { fill: var(--crit); opacity: .75; }
+.forecast-chart polyline.bal { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
+.forecast-chart circle.bal { fill: var(--accent); stroke: var(--surface, #fff); stroke-width: 1.5; }
+.forecast-chart circle.bal.neg { fill: var(--crit); }
+.forecast-chart text { font-size: 11px; fill: var(--muted); }
+.chart-legend { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; }
+.chart-legend .lg { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: -8px; }
+.chart-legend .lg.in { background: var(--ok); } .chart-legend .lg.out { background: var(--crit); } .chart-legend .lg.bal { background: var(--accent); height: 3px; }
+.forecast-table tr.clickable { cursor: pointer; }
+.forecast-table tr.clickable:hover, .forecast-table tr.open { background: var(--accent-soft); }
+.forecast-items > td { background: var(--bg, transparent); padding-left: 24px; }
+.forecast-items table { width: 100%; }
+.forecast-table .neg, .forecast-items .neg, .kpi .v.neg { color: var(--crit); }
+.forecast-table .pos, .forecast-items .pos, .kpi .v.pos { color: var(--ok); }
