@@ -491,6 +491,9 @@ export interface FleetCostTable {
   company_id: string; id: Generated<string>; vehicle_id: string; date: string; kind: string; label: string; amount: Num; liters: NumNullable; odometer: number | null;
   supplier: string | null; movement_id: string | null; created_by: string | null; created_at: Generated<Date>;
 }
+export interface FleetOdometerTable {
+  company_id: string; id: Generated<string>; vehicle_id: string; date: string; odometer: number; note: string | null; created_by: string | null; created_at: Generated<Date>;
+}
 export interface SalesContractTable {
   company_id: string; id: Generated<string>; number: string; contact_id: string; site_id: string | null; title: string; periodicity: ContractPeriodicity;
   start_date: string; end_date: string | null; periods_billed: Generated<number>; next_date: string; status: Generated<'active' | 'suspended' | 'ended'>; notes: string | null;
@@ -530,7 +533,7 @@ export interface DB {
   ledger_account: LedgerAccountTable; journal: JournalTable; journal_entry: JournalEntryTable; journal_line: JournalLineTable;
   stock_movement: StockMovementTable; warehouse: WarehouseTable; stock_level: StockLevelTable; stock_document: StockDocumentTable; stock_document_line: StockDocumentLineTable;
   sales_contract: SalesContractTable; sales_contract_line: SalesContractLineTable;
-  fleet_vehicle: FleetVehicleTable; rental_property: RentalPropertyTable; rental_unit: RentalUnitTable; rental_lease: RentalLeaseTable; fleet_document: FleetDocumentTable; fleet_cost: FleetCostTable;
+  fleet_vehicle: FleetVehicleTable; rental_property: RentalPropertyTable; rental_unit: RentalUnitTable; rental_lease: RentalLeaseTable; fleet_document: FleetDocumentTable; fleet_cost: FleetCostTable; fleet_odometer: FleetOdometerTable;
   commission_plan: CommissionPlanTable; commission_rate: CommissionRateTable; commission_statement: CommissionStatementTable;
   employee: EmployeeTable; employee_photo: EmployeePhotoTable; contact_logo: ContactLogoTable; company_logo: CompanyLogoTable; site: SiteTable; appointment: AppointmentTable; appointment_attendee: AppointmentAttendeeTable; evaluation_campaign: EvaluationCampaignTable; evaluation: EvaluationTable; payroll_settings: PayrollSettingsTable; payroll_run: PayrollRunTable; payslip: PayslipTable;
   email_message: EmailMessageTable; platform_mail_settings: PlatformMailSettingsTable; company_feature: CompanyFeatureTable; company_module: CompanyModuleTable; stock_lot: StockLotTable; product_unit: ProductUnitTable; price_list: PriceListTable; price_list_item: PriceListItemTable; bank_statement_line: BankStatementLineTable; fixed_asset: FixedAssetTable; fixed_asset_depreciation: FixedAssetDepreciationTable; opportunity: OpportunityTable; opportunity_activity: OpportunityActivityTable; dunning_settings: DunningSettingsTable; expense_claim: ExpenseClaimTable; expense_receipt: ExpenseReceiptTable; stock_movement_lot: StockMovementLotTable; password_reset: PasswordResetTable; document_share: DocumentShareTable; fiscal_year_closing: FiscalYearClosingTable; leave_request: LeaveRequestTable;

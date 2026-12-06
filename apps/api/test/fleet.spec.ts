@@ -132,6 +132,28 @@ describe('Gestion de flotte', () => {
     expect(a.months.reduce((s: number, m: any) => s + m.total, 0)).toBe(274_000);
   });
 
+  it('relève le compteur et décompte les km restants avant la prochaine vidange', async () => {
+    await owner.agent.patch(`/company/fleet/vehicles/${hilux}`).send({ serviceIntervalKm: 5000 });
+    const r = await owner.agent.post(`/company/fleet/vehicles/${hilux}/odometer`).send({ date: day(0), odometer: 47_300, note: 'Retour de mission' });
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ odometer: 47_300, service: { dueKm: 50_500, remainingKm: 3_200, state: 'ok' } });
+    // Le compteur ne recule pas, ni avant ni après les relevés existants.
+    expect((await owner.agent.post(`/company/fleet/vehicles/${hilux}/odometer`).send({ date: day(0), odometer: 46_000 })).body.error.code).toBe('odometer_backwards');
+    expect((await owner.agent.post(`/company/fleet/vehicles/${hilux}/odometer`).send({ date: day(-30), odometer: 50_000 })).body.error.code).toBe('odometer_backwards');
+    expect((await owner.agent.post(`/company/fleet/vehicles/${hilux}/odometer`).send({ date: day(-30), odometer: 39_000 })).body.error.code).toBe('odometer_backwards');
+    expect((await owner.agent.post(`/company/fleet/vehicles/${hilux}/odometer`).send({ date: day(1), odometer: 48_000 })).body.error.code).toBe('future_date');
+    expect((await owner.agent.post(`/company/fleet/vehicles/${moto}/odometer`).send({ date: day(0), odometer: 100 })).body.error.code).toBe('vehicle_retired');
+    expect((await reader.post(`/company/fleet/vehicles/${hilux}/odometer`).send({ date: day(0), odometer: 48_000 })).status).toBe(403);
+    const list = (await reader.get('/company/fleet')).body.vehicles;
+    expect(list[0]).toMatchObject({ odometer: 47_300, lastReading: { date: day(0), odometer: 47_300 }, service: { remainingKm: 3_200 } });
+    const v = (await reader.get(`/company/fleet/vehicles/${hilux}`)).body;
+    expect(v.readings).toEqual([{ id: r.body.id, date: day(0), odometer: 47_300, note: 'Retour de mission' }]);
+    expect(v.stats.km).toBe(6_300);
+    // Relevé saisi par erreur : retiré, le compteur revient au dernier plein.
+    expect((await owner.agent.delete(`/company/fleet/odometer/${r.body.id}`)).body).toEqual({ ok: true });
+    expect((await owner.agent.get(`/company/fleet/vehicles/${hilux}`)).body).toMatchObject({ odometer: 46_100, lastReading: { date: day(-5), odometer: 46_100 } });
+  });
+
   it('ne se désactive plus une fois utilisée', async () => {
     expect((await sales.agent.put(`/platform/companies/${owner.companyId}/features/fleet`).send({ enabled: false })).body.error.code).toBe('feature_in_use');
   });

@@ -30,7 +30,41 @@ export function DocState({ d }: { d?: { state: string; expiresOn: string } | nul
 export function ServiceState({ s }: { s: { dueKm: number; remainingKm: number; state: string } | null }) {
   if (!s) return <span className="small muted">—</span>;
   const tone = s.state === 'expired' ? 'crit' : s.state === 'soon' ? 'warn' : 'ok';
-  return <span title={`À ${km(s.dueKm)}`}><Pill tone={tone}>{s.remainingKm <= 0 ? `dépassée de ${km(-s.remainingKm)}` : `dans ${km(s.remainingKm)}`}</Pill></span>;
+  return <span title={`Prochaine vidange à ${km(s.dueKm)}`}><Pill tone={tone}>{s.remainingKm <= 0 ? `dépassée de ${km(-s.remainingKm)}` : `reste ${km(s.remainingKm)}`}</Pill></span>;
+}
+
+type OdoVehicle = { id: string; plate: string; odometer: number; lastReading?: { date: string; odometer: number } | null; serviceIntervalKm?: number | null; service: { dueKm: number } | null };
+/** Relevé du compteur kilométrique, avec le décompte avant la prochaine vidange. */
+export function OdometerForm({ vehicles, vehicleId, onClose, onSaved }: { vehicles: OdoVehicle[]; vehicleId?: string; onClose: () => void; onSaved: (msg: string) => void }) {
+  const [f, setF] = useState({ vehicleId: vehicleId ?? vehicles[0]?.id ?? '', date: today(), odometer: '', note: '' });
+  const { busy, error, run } = useAction();
+  const v = vehicles.find((x) => x.id === f.vehicleId);
+  const reading = f.odometer === '' ? null : Number(f.odometer);
+  const left = v?.service && reading !== null ? v.service.dueKm - reading : null;
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    run(async () => {
+      const r = await api<{ odometer: number; service: { dueKm: number; remainingKm: number } | null }>(`/company/fleet/vehicles/${f.vehicleId}/odometer`, { body: { date: f.date, odometer: Number(f.odometer), note: f.note } });
+      onSaved(`Compteur de ${v?.plate} relevé à ${km(r.odometer)}.${r.service ? (r.service.remainingKm > 0 ? ` Prochaine vidange dans ${km(r.service.remainingKm)}.` : ` Vidange dépassée de ${km(-r.service.remainingKm)} !`) : ''}`);
+    });
+  };
+  return (
+    <Modal title={vehicleId && v ? `Relever le compteur — ${v.plate}` : 'Relever le compteur'} onClose={onClose} onSubmit={submit}>
+      <Alert>{error}</Alert>
+      <div className="grid2">
+        {!vehicleId && <label className="field">Véhicule<select className="input" required value={f.vehicleId} onChange={(e) => setF({ ...f, vehicleId: e.target.value })}>{vehicles.map((x) => <option key={x.id} value={x.id}>{x.plate}</option>)}</select></label>}
+        <Field label="Date" type="date" required max={today()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
+        <Field label="Kilométrage au compteur" type="number" min={0} required autoFocus placeholder={v ? `Dernier : ${v.odometer.toLocaleString('fr-FR')}` : undefined} value={f.odometer} onChange={(e) => setF({ ...f, odometer: e.target.value })} />
+        <Field label="Note" placeholder="Ex. retour de mission" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
+      </div>
+      {v && <p className="small muted" style={{ margin: 0 }}>
+        Dernier kilométrage connu : <b>{km(v.odometer)}</b>{v.lastReading ? ` (le ${date(v.lastReading.date)})` : ''}.{' '}
+        {v.service ? <>Prochaine vidange à <b>{km(v.service.dueKm)}</b>{left !== null && reading! >= v.odometer && <> : {left > 0 ? <>il restera <b>{km(left)}</b> à parcourir.</> : <b style={{ color: '#b42318' }}>vidange dépassée de {km(-left)}.</b>}</>}</>
+          : 'Indiquez un intervalle de vidange sur la fiche du véhicule pour suivre la prochaine vidange.'}
+      </p>}
+      <div className="row"><button className="btn primary" disabled={busy || !f.vehicleId}>Enregistrer le relevé</button><button type="button" className="btn" onClick={onClose}>Annuler</button></div>
+    </Modal>
+  );
 }
 
 export type FleetOptions = { sites: { id: string; name: string }[]; defaultSiteId: string | null; drivers: { id: string; name: string; jobTitle: string | null }[]; assets: { id: string; code: string; name: string }[]; accounts: { id: string; name: string; kind: string }[]; canPay: boolean };

@@ -68,7 +68,12 @@ const CostSchema = z.object({
   accountId: z.string().uuid({ message: 'Compte de paiement introuvable' }).nullable().optional(),
 }).strict();
 
-type Doc = { kind: string; expires_on: string };
+const ReadingSchema = z.object({
+  date: isoDate,
+  odometer: z.coerce.number({ message: 'Indiquez le kilométrage' }).int({ message: 'Kilométrage en km entiers' }).min(0).max(10_000_000),
+  note: text(200),
+}).strict();
+
 const docState = (expiresOn: string, day = today()) => (expiresOn < day ? 'expired' : expiresOn <= addDays(day, DOC_WARNING_DAYS) ? 'soon' : 'ok');
 
 /** Gestion de flotte : véhicules, échéances administratives, dépenses par véhicule et analyse des coûts. */
@@ -120,13 +125,21 @@ export class FleetController {
       .where('vehicle_id', 'in', ids).orderBy('expires_on', 'desc').execute();
     const odo = await trx.selectFrom('fleet_cost').select(['vehicle_id', sql<number | null>`max(odometer)`.as('max_odo'), sql<number | null>`max(odometer) FILTER (WHERE kind = 'service')`.as('service_odo')])
       .where('vehicle_id', 'in', ids).groupBy('vehicle_id').execute();
+    const readings = await trx.selectFrom('fleet_odometer').select(['vehicle_id', sql<number>`max(odometer)`.as('max_odo')]).where('vehicle_id', 'in', ids).groupBy('vehicle_id').execute();
+    // Dernier relevé connu : relevé de compteur ou dépense avec compteur.
+    const last = await sql<{ vehicle_id: string; date: string; odometer: number }>`
+      SELECT DISTINCT ON (vehicle_id) vehicle_id, to_char(date, 'YYYY-MM-DD') AS date, odometer FROM (
+        SELECT vehicle_id, date, odometer, created_at FROM fleet_odometer WHERE vehicle_id = ANY(${ids}::uuid[])
+        UNION ALL SELECT vehicle_id, date, odometer, created_at FROM fleet_cost WHERE odometer IS NOT NULL AND vehicle_id = ANY(${ids}::uuid[])
+      ) r ORDER BY vehicle_id, date DESC, odometer DESC`.execute(trx);
     const month = `${day.slice(0, 7)}-01`, year = `${day.slice(0, 4)}-01-01`;
     const costs = await trx.selectFrom('fleet_cost').select(['vehicle_id',
       sql<string>`coalesce(sum(amount) FILTER (WHERE date >= ${month}), 0)`.as('month'), sql<string>`coalesce(sum(amount) FILTER (WHERE date >= ${year}), 0)`.as('year')])
       .where('vehicle_id', 'in', ids).where('date', '>=', year).groupBy('vehicle_id').execute();
     return vehicles.map((v) => {
       const o = odo.find((x) => x.vehicle_id === v.id);
-      const odometer = Math.max(v.initial_odometer, Number(o?.max_odo ?? 0));
+      const odometer = Math.max(v.initial_odometer, Number(o?.max_odo ?? 0), Number(readings.find((x) => x.vehicle_id === v.id)?.max_odo ?? 0));
+      const lr = last.rows.find((x) => x.vehicle_id === v.id);
       // Échéance en cours de chaque nature : la plus lointaine (un renouvellement prolonge la précédente).
       const current: Record<string, { id: string; label: string; reference: string | null; expiresOn: string; state: string }> = {};
       for (const d of docs.filter((x) => x.vehicle_id === v.id)) {
@@ -142,7 +155,7 @@ export class FleetController {
       return {
         id: v.id, plate: v.plate, kind: v.kind, make: v.make, model: v.model, fuel: v.fuel, year: v.year, status: v.status, notes: v.notes,
         site: { id: v.site_id, name: v.site_name }, driver: v.driver_id ? { id: v.driver_id, name: v.driver_name } : null, fixedAssetId: v.fixed_asset_id,
-        initialOdometer: v.initial_odometer, serviceIntervalKm: v.service_interval_km, odometer, service, documents: current,
+        initialOdometer: v.initial_odometer, serviceIntervalKm: v.service_interval_km, odometer, lastReading: lr ? { date: lr.date, odometer: lr.odometer } : null, service, documents: current,
         monthCost: Number(c?.month ?? 0), yearCost: Number(c?.year ?? 0),
       };
     });
@@ -219,11 +232,12 @@ export class FleetController {
       const costs = await trx.selectFrom('fleet_cost as c').leftJoin('treasury_movement as m', (j) => j.onRef('m.id', '=', 'c.movement_id').onRef('m.company_id', '=', 'c.company_id'))
         .leftJoin('treasury_account as a', (j) => j.onRef('a.id', '=', 'm.account_id').onRef('a.company_id', '=', 'm.company_id'))
         .selectAll('c').select('a.name as account_name').where('c.vehicle_id', '=', id).orderBy('c.date', 'desc').orderBy('c.created_at', 'desc').limit(500).execute();
+      const odometerReadings = await trx.selectFrom('fleet_odometer').selectAll().where('vehicle_id', '=', id).orderBy('date', 'desc').orderBy('odometer', 'desc').limit(200).execute();
       const currentIds = new Set(Object.values(v.documents).map((d) => d.id));
       // Indicateurs sur les 12 derniers mois.
       const from = addDays(today(), -365);
       const recent = costs.filter((c) => c.date >= from);
-      const readings = recent.map((c) => c.odometer).filter((o): o is number => o !== null);
+      const readings = [...recent.map((c) => c.odometer), ...odometerReadings.filter((r) => r.date >= from).map((r) => r.odometer)].filter((o): o is number => o !== null);
       const km = readings.length >= 2 ? Math.max(...readings) - Math.min(...readings) : 0;
       const total = recent.reduce((s, c) => s + Number(c.amount), 0);
       return {
@@ -232,6 +246,7 @@ export class FleetController {
           state: docState(d.expires_on), current: currentIds.has(d.id) })),
         costs: costs.map((c) => ({ id: c.id, date: c.date, kind: c.kind, label: c.label, amount: Number(c.amount), liters: c.liters === null ? null : Number(c.liters), odometer: c.odometer,
           supplier: c.supplier, paidFrom: c.movement_id ? c.account_name : null, movementId: c.movement_id })),
+        readings: odometerReadings.map((r) => ({ id: r.id, date: r.date, odometer: r.odometer, note: r.note })),
         stats: {
           from, total, km, costPerKm: km > 0 ? Math.round(total / km) : null,
           liters: recent.reduce((s, c) => s + (c.kind === 'fuel' && c.liters ? Number(c.liters) : 0), 0),
@@ -315,6 +330,46 @@ export class FleetController {
     });
   }
 
+  /** Relevé du compteur kilométrique : met à jour le kilométrage du véhicule et le décompte avant la prochaine vidange. */
+  @Permission('purchases.create') @RequireFeature(FEATURE)
+  @Post('vehicles/:id/odometer')
+  addReading(@Tenant() t: TenantInfo, @Param('id') id: string, @Body() body: unknown) {
+    const input = parse(ReadingSchema, body);
+    if (input.date > today()) throw badRequest('La date du relevé ne peut pas être dans le futur.', undefined, 'future_date');
+    return this.db.tenant(t.ctx, async (trx) => {
+      const v = await this.vehicle(trx, t, id);
+      if (v.status === 'retired') throw conflict('Ce véhicule est sorti de la flotte.', 'vehicle_retired');
+      if (input.odometer < v.initial_odometer) throw badRequest(`Le compteur était déjà à ${v.initial_odometer.toLocaleString('fr-FR')} km à la mise en flotte.`, undefined, 'odometer_backwards');
+      // Un compteur ne recule pas : le relevé doit rester entre ceux des dates qui l'encadrent.
+      const around = await sql<{ before: number | null; after: number | null }>`
+        SELECT max(odometer) FILTER (WHERE date <= ${input.date}) AS before, min(odometer) FILTER (WHERE date > ${input.date}) AS after FROM (
+          SELECT date, odometer FROM fleet_odometer WHERE vehicle_id = ${id}
+          UNION ALL SELECT date, odometer FROM fleet_cost WHERE vehicle_id = ${id} AND odometer IS NOT NULL) r`.execute(trx);
+      const { before, after } = around.rows[0] ?? { before: null, after: null };
+      if (before !== null && input.odometer < before) throw badRequest(`Un relevé antérieur indique déjà ${Number(before).toLocaleString('fr-FR')} km : le compteur ne peut pas reculer.`, undefined, 'odometer_backwards');
+      if (after !== null && input.odometer > after) throw badRequest(`Un relevé plus récent indique ${Number(after).toLocaleString('fr-FR')} km : vérifiez la date ou le kilométrage.`, undefined, 'odometer_backwards');
+      const r = await trx.insertInto('fleet_odometer').values({ company_id: t.companyId, vehicle_id: id, date: input.date, odometer: input.odometer, note: input.note ?? null, created_by: t.ctx.userId })
+        .returning('id').executeTakeFirstOrThrow();
+      await this.audit.tenant(trx, t.ctx, { action: 'fleet.odometer_recorded', entityType: 'fleet_vehicle', entityId: id, data: { plate: v.plate, date: input.date, odometer: input.odometer } });
+      const [o] = await this.overview(trx, t, id);
+      return { id: r.id, odometer: o.odometer, service: o.service };
+    });
+  }
+
+  @Permission('purchases.create') @RequireFeature(FEATURE)
+  @Delete('odometer/:id')
+  removeReading(@Tenant() t: TenantInfo, @Param('id') id: string) {
+    return this.db.tenant(t.ctx, async (trx) => {
+      if (!isUuid(id)) throw notFound('Relevé');
+      const r = await trx.selectFrom('fleet_odometer').selectAll().where('id', '=', id).executeTakeFirst();
+      if (!r) throw notFound('Relevé');
+      const v = await this.vehicle(trx, t, r.vehicle_id);
+      await trx.deleteFrom('fleet_odometer').where('id', '=', id).execute();
+      await this.audit.tenant(trx, t.ctx, { action: 'fleet.odometer_removed', entityType: 'fleet_vehicle', entityId: v.id, data: { plate: v.plate, date: r.date, odometer: r.odometer } });
+      return { ok: true };
+    });
+  }
+
   /** Retrait d'une dépense saisie par erreur ; celle payée en trésorerie se corrige d'abord là-bas (contre-passation). */
   @Permission('purchases.create') @RequireFeature(FEATURE)
   @Delete('costs/:id')
@@ -360,6 +415,8 @@ export class FleetController {
     return this.db.tenant(t.ctx, async (trx) => {
       const rows = await inScope(trx.selectFrom('fleet_cost as c').innerJoin('fleet_vehicle as v', (j) => j.onRef('v.id', '=', 'c.vehicle_id').onRef('v.company_id', '=', 'c.company_id'))
         .select(['c.vehicle_id', 'v.plate', 'v.make', 'v.model', 'c.date', 'c.kind', 'c.amount', 'c.liters', 'c.odometer']), t, 'v.site_id').where('c.date', '>=', from).execute();
+      const extra = await inScope(trx.selectFrom('fleet_odometer as r').innerJoin('fleet_vehicle as v', (j) => j.onRef('v.id', '=', 'r.vehicle_id').onRef('v.company_id', '=', 'r.company_id'))
+        .select(['r.vehicle_id', 'r.odometer']), t, 'v.site_id').where('r.date', '>=', from).execute();
       const months: Record<string, Record<string, number>> = {};
       for (let d = `${from.slice(0, 7)}-01`; d <= today(); ) {
         months[d.slice(0, 7)] = {};
@@ -378,6 +435,7 @@ export class FleetController {
         if (r.kind === 'fuel') { const l = r.liters === null ? null : Number(r.liters); v.fills.push({ odometer: r.odometer, liters: l }); v.liters += l ?? 0; }
         byVehicle.set(r.vehicle_id, v);
       }
+      for (const r of extra) byVehicle.get(r.vehicle_id)?.readings.push(r.odometer);
       const vehicles = [...byVehicle.values()].map(({ readings, fills, ...v }) => {
         const km = readings.length >= 2 ? Math.max(...readings) - Math.min(...readings) : 0;
         return { ...v, km, costPerKm: km > 0 ? Math.round(v.total / km) : null, consumption: consumption(fills) };

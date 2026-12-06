@@ -6,7 +6,7 @@ import { api } from '@/lib/api';
 import { date, money } from '@/lib/format';
 import { useSession } from '@/components/session';
 import { Alert, Pill, useAction } from '@/components/ui';
-import { CostForm, DocState, km, ServiceState, useFleetOptions, VEHICLE_KINDS, VEHICLE_STATUS, VehicleForm, vehicleName } from '@/components/fleet';
+import { CostForm, DocState, km, OdometerForm, ServiceState, useFleetOptions, VEHICLE_KINDS, VEHICLE_STATUS, VehicleForm, vehicleName } from '@/components/fleet';
 
 /** Flotte : alertes (échéances, vidanges), chiffres clés et liste des véhicules. */
 export default function FleetPage() {
@@ -14,7 +14,7 @@ export default function FleetPage() {
   const router = useRouter();
   const [d, setD] = useState<any>(null);
   const [showRetired, setShowRetired] = useState(false);
-  const [form, setForm] = useState<'vehicle' | 'cost' | null>(null);
+  const [form, setForm] = useState<'vehicle' | 'cost' | 'odometer' | null>(null);
   const [notice, setNotice] = useState('');
   const { error, run } = useAction();
   const options = useFleetOptions();
@@ -30,6 +30,7 @@ export default function FleetPage() {
     <>
       <div className="page-head"><h1>Flotte</h1>
         {writable && <div className="row">
+          {inService.length > 0 && <button className="btn" onClick={() => { setNotice(''); setForm('odometer'); }}>Relever le km</button>}
           {inService.length > 0 && <button className="btn" onClick={() => { setNotice(''); setForm('cost'); }}>+ Dépense</button>}
           <button className="btn primary" onClick={() => { setNotice(''); setForm('vehicle'); }}>+ Nouveau véhicule</button>
         </div>}
@@ -53,7 +54,7 @@ export default function FleetPage() {
                 <td><Link href={`/app/flotte/vehicules/${a.vehicleId}`}><b>{a.plate}</b></Link></td>
                 <td>{a.label}</td>
                 <td>{a.type === 'service'
-                  ? <Pill tone={a.state === 'expired' ? 'crit' : 'warn'}>{a.remainingKm <= 0 ? `Dépassée de ${km(-a.remainingKm)}` : `Dans ${km(a.remainingKm)}`}</Pill>
+                  ? <Pill tone={a.state === 'expired' ? 'crit' : 'warn'}>{a.remainingKm <= 0 ? `Dépassée de ${km(-a.remainingKm)}` : `Reste ${km(a.remainingKm)}`}</Pill>
                   : <Pill tone={a.state === 'expired' ? 'crit' : 'warn'}>{a.state === 'expired' ? `Expirée le ${date(a.expiresOn)}` : `Expire le ${date(a.expiresOn)}`}</Pill>}</td>
               </tr>))}</tbody>
           </table></div>
@@ -63,14 +64,14 @@ export default function FleetPage() {
           <div className="row" style={{ justifyContent: 'space-between' }}><h2 style={{ margin: 0 }}>Véhicules</h2>
             {retired > 0 && <label className="small"><input type="checkbox" checked={showRetired} onChange={(e) => setShowRetired(e.target.checked)} /> Afficher les {retired} véhicule{retired > 1 ? 's' : ''} sorti{retired > 1 ? 's' : ''}</label>}</div>
           <div className="table-wrap"><table>
-            <thead><tr><th>Véhicule</th><th>Conducteur</th><th>Site</th><th className="n">Compteur</th><th>Assurance</th><th>Visite technique</th><th>Vidange</th><th className="n">Dépenses du mois</th></tr></thead>
+            <thead><tr><th>Véhicule</th><th>Conducteur</th><th>Site</th><th className="n">Compteur</th><th>Assurance</th><th>Visite technique</th><th>Prochaine vidange</th><th className="n">Dépenses du mois</th></tr></thead>
             <tbody>
               {vehicles.map((v: any) => (
                 <tr key={v.id} style={{ cursor: 'pointer' }} onClick={() => router.push(`/app/flotte/vehicules/${v.id}`)}>
                   <td><Link href={`/app/flotte/vehicules/${v.id}`} onClick={(e) => e.stopPropagation()}><b>{v.plate}</b></Link>
                     <div className="small muted">{[VEHICLE_KINDS[v.kind], vehicleName(v)].filter(Boolean).join(' · ')}{v.status !== 'active' && <> <Pill tone={VEHICLE_STATUS[v.status][1]}>{VEHICLE_STATUS[v.status][0]}</Pill></>}</div></td>
                   <td>{v.driver?.name ?? <span className="muted">—</span>}</td><td>{v.site.name}</td>
-                  <td className="n">{km(v.odometer)}</td>
+                  <td className="n">{km(v.odometer)}{v.lastReading && <div className="small muted">le {date(v.lastReading.date)}</div>}</td>
                   <td><DocState d={v.documents.insurance} /></td><td><DocState d={v.documents.inspection} /></td>
                   <td><ServiceState s={v.service} /></td>
                   <td className="n">{money(v.monthCost)}</td>
@@ -81,6 +82,7 @@ export default function FleetPage() {
         </section>
       </>}
       {form === 'vehicle' && options && <VehicleForm options={options} onClose={() => setForm(null)} onSaved={(id) => router.push(`/app/flotte/vehicules/${id}`)} />}
+      {form === 'odometer' && <OdometerForm vehicles={inService} onClose={() => setForm(null)} onSaved={(m) => { setForm(null); setNotice(m); load(); }} />}
       {form === 'cost' && options && <CostForm vehicles={inService} options={options} onClose={() => setForm(null)} onSaved={(m) => { setForm(null); setNotice(m); load(); }} />}
     </>
   );
