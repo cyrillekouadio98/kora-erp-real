@@ -179,6 +179,11 @@ export const FEATURES: FeatureDef[] = [
     description: "Véhicules et engins de l'entreprise : conducteur, site, kilométrage ; échéances (assurance, visite technique, vignette, carte de transport…) avec alerte avant expiration ; carburant, entretien, réparations et autres dépenses par véhicule, payées depuis la caisse, la banque ou le mobile money ; consommation aux 100 km, coût au kilomètre et prochaine vidange.",
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT fleet_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
+  {
+    key: 'rentals', version: '1.6', label: 'Gestion locative',
+    description: "Location des biens de l'entreprise : immeubles et lots (appartements, magasins, bureaux…), baux avec loyer, charges, TVA et caution ; appels de loyer mensuels ou trimestriels préparés en factures puis émis, quittances une fois payés, loyers impayés, taux d'occupation, encaissement et restitution des cautions (compte 165).",
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT rentals_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);

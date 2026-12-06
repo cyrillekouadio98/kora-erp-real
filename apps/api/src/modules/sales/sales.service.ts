@@ -288,14 +288,14 @@ export class SalesService {
    * Brouillon de facture d'une période de contrat, dans une transaction ouverte (saisie ou tournée quotidienne).
    * Commercial : celui attitré du client (fonctionnalité « Commissions »), s'il est actif.
    */
-  async draftFromContract(trx: TenantTrx, t: TenantInfo, c: { contractId?: string | null; projectId?: string | null; contactId: string; siteId: string | null; issueDate: string;
+  async draftFromContract(trx: TenantTrx, t: TenantInfo, c: { contractId?: string | null; leaseId?: string | null; dueDate?: string | null; projectId?: string | null; contactId: string; siteId: string | null; issueDate: string;
     periodStart?: string | null; periodEnd?: string | null; notes: string | null; lines: LineInput[]; createdBy: string | null; retentionPct?: number | null; advanceRecovery?: number }) {
     const contact = await this.customer(trx, c.contactId);
     const salesperson = t.features.has(COMMISSIONS) && contact.salesperson_id
       ? (await trx.selectFrom('commission_plan').select('employee_id').where('employee_id', '=', contact.salesperson_id).where('active', '=', true).executeTakeFirst())?.employee_id ?? null : null;
     const d = await trx.insertInto('sales_document').values({
-      company_id: t.companyId, type: 'invoice', contact_id: c.contactId, issue_date: c.issueDate, due_date: null, valid_until: null, notes: c.notes, number: null,
-      source_quote_id: null, validated_by: null, created_by: c.createdBy, salesperson_id: salesperson, contract_id: c.contractId ?? null, period_start: c.periodStart ?? null, period_end: c.periodEnd ?? null,
+      company_id: t.companyId, type: 'invoice', contact_id: c.contactId, issue_date: c.issueDate, due_date: c.dueDate ?? null, valid_until: null, notes: c.notes, number: null,
+      source_quote_id: null, validated_by: null, created_by: c.createdBy, salesperson_id: salesperson, contract_id: c.contractId ?? null, ...(c.leaseId ? { lease_id: c.leaseId } : {}), period_start: c.periodStart ?? null, period_end: c.periodEnd ?? null,
       project_id: c.projectId ?? null, retention_pct: c.retentionPct ?? null, advance_recovery: c.advanceRecovery ?? 0,
       ...(c.siteId ? { site_id: c.siteId } : {}),
     }).returning('id').executeTakeFirstOrThrow();

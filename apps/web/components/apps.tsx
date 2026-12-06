@@ -145,6 +145,12 @@ const ICONS: Record<string, React.ReactNode> = {
     <rect x="7" y="16" width="18" height="4" rx="1.5" fill={W} opacity=".55" />
     <circle cx="12" cy="35" r="5" fill={N} /><circle cx="12" cy="35" r="2" fill={W} /><circle cx="35" cy="35" r="5" fill={N} /><circle cx="35" cy="35" r="2" fill={W} />
   </>,
+  rentals: <>
+    <rect x="6" y="10" width="22" height="34" rx="2" fill={P} /><rect x="28" y="22" width="14" height="22" rx="2" fill={T} />
+    {[15, 23, 31].map((y) => [10, 19].map((x) => <rect key={`${x}-${y}`} x={x} y={y} width="5" height="5" rx="1" fill={W} opacity=".75" />))}
+    <rect x="32" y="27" width="6" height="5" rx="1" fill={W} opacity=".75" /><rect x="14" y="38" width="6" height="6" fill={Y} />
+    <circle cx="38" cy="10" r="5" fill="none" stroke={O} strokeWidth="3" /><path d="M34.5 13.5L27 21l2.5 2.5M30 18l2.5 2.5" stroke={O} strokeWidth="3" fill="none" strokeLinecap="round" />
+  </>,
   manual: <>
     <path d="M24 12c-5-4-12-5-18-4v30c6-1 13 0 18 4z" fill={B} /><path d="M24 12c5-4 12-5 18-4v30c-6-1-13 0-18 4z" fill={T} />
     <path d="M10 16c4-.4 7 .2 10 1.6M10 22c4-.4 7 .2 10 1.6M10 28c4-.4 7 .2 10 1.6" stroke={W} strokeWidth="2.2" fill="none" strokeLinecap="round" opacity=".7" />
@@ -186,6 +192,10 @@ export const APPS: App[] = [
     { href: '/app/tresorerie', label: "Vue d'ensemble" }, { href: '/app/tresorerie/caisse', label: 'Caisse' },
     { href: '/app/tresorerie/banque', label: 'Banque', module: 'bank' }, { href: '/app/tresorerie/mobile-money', label: 'Mobile money' }, { href: '/app/tresorerie/rapprochement', label: 'Rapprochement', feature: 'bank_reconciliation' },
     { href: '/app/tresorerie/previsions', label: 'Prévisions', feature: 'cash_forecast' },
+  ] },
+  { key: 'rentals', label: 'Locations', href: '/app/locations', perm: 'sales.read', feature: 'rentals', base: '/app/locations', pages: [
+    { href: '/app/locations', label: 'Biens' }, { href: '/app/locations/baux', label: 'Baux' }, { href: '/app/locations/appels', label: 'Appels de loyer' },
+    { href: '/app/locations/impayes', label: 'Impayés' },
   ] },
   { key: 'fleet', label: 'Flotte', href: '/app/flotte', perm: 'purchases.read', feature: 'fleet', base: '/app/flotte', pages: [
     { href: '/app/flotte', label: 'Véhicules' }, { href: '/app/flotte/depenses', label: 'Dépenses' }, { href: '/app/flotte/analyse', label: 'Analyse' },
@@ -237,7 +247,7 @@ export const appLabel = (a: { key: string; label: string }, activity?: string) =
 
 /** Teinte (degrés HSL) de chaque application, reprise de la couleur dominante de son icône : elle colore l'intérieur du module. */
 export const APP_HUE: Record<string, number> = {
-  dashboard: 262, fne: 26, fleet: 210, daily: 32, sales: 22, crm: 330, pos: 340, purchases: 172, treasury: 40, reports: 222, accounting: 206, stock: 318, calendar: 214, products: 2,
+  dashboard: 262, fne: 26, fleet: 210, rentals: 296, daily: 32, sales: 22, crm: 330, pos: 340, purchases: 172, treasury: 40, reports: 222, accounting: 206, stock: 318, calendar: 214, products: 2,
   contacts: 296, employees: 212, leave: 192, evaluations: 44, payroll: 152, me: 172, expenses: 168, messages: 250, tasks: 248, timesheet: 28, sites: 22, company: 206, users: 280,
   roles: 44, billing: 172, odoo: 280, emails: 2, audit: 214, support: 2, security: 152, manual: 196,
 };
