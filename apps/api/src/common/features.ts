@@ -174,6 +174,11 @@ export const FEATURES: FeatureDef[] = [
     description: "Certification des factures et avoirs émis sur la plateforme FNE de la DGI par API : type de client déduit du tiers (B2B, B2C, B2G, B2F), sticker sur la facture (numéro FNE, QR code de vérification, logo), avoirs par quantités reprises, solde de stickers ; clé API chiffrée, environnement de test puis de production.",
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT fne_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
+  {
+    key: 'fleet', version: '1.6', label: 'Gestion de flotte',
+    description: "Véhicules et engins de l'entreprise : conducteur, site, kilométrage ; échéances (assurance, visite technique, vignette, carte de transport…) avec alerte avant expiration ; carburant, entretien, réparations et autres dépenses par véhicule, payées depuis la caisse, la banque ou le mobile money ; consommation aux 100 km, coût au kilomètre et prochaine vidange.",
+    inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT fleet_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
+  },
 ];
 
 export const featureKeys = () => FEATURES.map((f) => f.key);

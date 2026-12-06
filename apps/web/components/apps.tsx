@@ -140,6 +140,11 @@ const ICONS: Record<string, React.ReactNode> = {
     <rect x="12" y="26" width="6" height="10" rx="1.5" fill={T} /><rect x="21" y="20" width="6" height="16" rx="1.5" fill={B} /><rect x="30" y="14" width="6" height="22" rx="1.5" fill={O} />
     <path d="M12 20l9-6 9 3 7-6" stroke={P} strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
   </>,
+  fleet: <>
+    <rect x="3" y="12" width="26" height="20" rx="2.5" fill={B} /><path d="M29 18h8l6 7v7H29z" fill={T} /><path d="M32 20.5h4.5l3.5 4.5h-8z" fill={W} opacity=".75" />
+    <rect x="7" y="16" width="18" height="4" rx="1.5" fill={W} opacity=".55" />
+    <circle cx="12" cy="35" r="5" fill={N} /><circle cx="12" cy="35" r="2" fill={W} /><circle cx="35" cy="35" r="5" fill={N} /><circle cx="35" cy="35" r="2" fill={W} />
+  </>,
   manual: <>
     <path d="M24 12c-5-4-12-5-18-4v30c6-1 13 0 18 4z" fill={B} /><path d="M24 12c5-4 12-5 18-4v30c-6-1-13 0-18 4z" fill={T} />
     <path d="M10 16c4-.4 7 .2 10 1.6M10 22c4-.4 7 .2 10 1.6M10 28c4-.4 7 .2 10 1.6" stroke={W} strokeWidth="2.2" fill="none" strokeLinecap="round" opacity=".7" />
@@ -181,6 +186,9 @@ export const APPS: App[] = [
     { href: '/app/tresorerie', label: "Vue d'ensemble" }, { href: '/app/tresorerie/caisse', label: 'Caisse' },
     { href: '/app/tresorerie/banque', label: 'Banque', module: 'bank' }, { href: '/app/tresorerie/mobile-money', label: 'Mobile money' }, { href: '/app/tresorerie/rapprochement', label: 'Rapprochement', feature: 'bank_reconciliation' },
     { href: '/app/tresorerie/previsions', label: 'Prévisions', feature: 'cash_forecast' },
+  ] },
+  { key: 'fleet', label: 'Flotte', href: '/app/flotte', perm: 'purchases.read', feature: 'fleet', base: '/app/flotte', pages: [
+    { href: '/app/flotte', label: 'Véhicules' }, { href: '/app/flotte/depenses', label: 'Dépenses' }, { href: '/app/flotte/analyse', label: 'Analyse' },
   ] },
   { key: 'pos', label: 'Point de vente', href: '/app/pos', perm: 'pos.read', module: 'sales', pages: [
     { href: '/app/pos', label: 'Caisses' }, { href: '/app/pos/sessions', label: 'Sessions' }, { href: '/app/pos/tickets', label: 'Tickets' }, { href: '/app/pos/rapports', label: 'Rapports' },
@@ -229,7 +237,7 @@ export const appLabel = (a: { key: string; label: string }, activity?: string) =
 
 /** Teinte (degrés HSL) de chaque application, reprise de la couleur dominante de son icône : elle colore l'intérieur du module. */
 export const APP_HUE: Record<string, number> = {
-  dashboard: 262, fne: 26, daily: 32, sales: 22, crm: 330, pos: 340, purchases: 172, treasury: 40, reports: 222, accounting: 206, stock: 318, calendar: 214, products: 2,
+  dashboard: 262, fne: 26, fleet: 210, daily: 32, sales: 22, crm: 330, pos: 340, purchases: 172, treasury: 40, reports: 222, accounting: 206, stock: 318, calendar: 214, products: 2,
   contacts: 296, employees: 212, leave: 192, evaluations: 44, payroll: 152, me: 172, expenses: 168, messages: 250, tasks: 248, timesheet: 28, sites: 22, company: 206, users: 280,
   roles: 44, billing: 172, odoo: 280, emails: 2, audit: 214, support: 2, security: 152, manual: 196,
 };
