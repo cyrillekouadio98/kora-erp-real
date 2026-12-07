@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { date, money } from '@/lib/format';
 import { useSession } from '@/components/session';
@@ -12,6 +12,7 @@ import { COST_KINDS, CostForm, DOC_KINDS, DocState, DocumentForm, FUELS, km, Odo
 export default function VehiclePage() {
   const { id } = useParams<{ id: string }>();
   const { has, can, ctx } = useSession();
+  const router = useRouter();
   const [v, setV] = useState<any>(null);
   const [form, setForm] = useState<null | { type: 'edit' } | { type: 'doc'; kind?: string } | { type: 'cost' } | { type: 'odometer' }>(null);
   const [history, setHistory] = useState(false);
@@ -26,6 +27,13 @@ export default function VehiclePage() {
   const writable = can('purchases.create') && !ctx?.readOnly;
   const done = (msg: string) => { setForm(null); setNotice(msg); load(); };
   const removeCost = (c: any) => { if (window.confirm(`Retirer la dépense « ${c.label} » du ${date(c.date)} ?`)) run(async () => { await api(`/company/fleet/costs/${c.id}`, { method: 'DELETE' }); done('Dépense retirée.'); }); };
+  const deletable = can('purchases.cancel') && !ctx?.readOnly;
+  const removeVehicle = () => {
+    const parts = [v.costs.length && `${v.costs.length} dépense${v.costs.length > 1 ? 's' : ''}`, v.documentsHistory.length && `${v.documentsHistory.length} échéance${v.documentsHistory.length > 1 ? 's' : ''}`,
+      v.readings.length && `${v.readings.length} relevé${v.readings.length > 1 ? 's' : ''} de compteur`].filter(Boolean);
+    if (!window.confirm(`Supprimer définitivement le véhicule ${v.plate} ?${parts.length ? ` Seront supprimés avec lui : ${parts.join(', ')}.` : ''}\n\nUn véhicule vendu ou réformé se sort plutôt de la flotte (Modifier → État), pour garder son historique.`)) return;
+    run(async () => { await api(`/company/fleet/vehicles/${v.id}`, { method: 'DELETE' }); router.push('/app/flotte'); });
+  };
   const removeReading = (r: any) => { if (window.confirm(`Retirer le relevé de ${km(r.odometer)} du ${date(r.date)} ?`)) run(async () => { await api(`/company/fleet/odometer/${r.id}`, { method: 'DELETE' }); done('Relevé retiré.'); }); };
   const removeDoc = (d: any) => { if (window.confirm(`Supprimer l'échéance « ${d.label} » (expire le ${date(d.expiresOn)}) ?`)) run(async () => { await api(`/company/fleet/documents/${d.id}`, { method: 'DELETE' }); done('Échéance supprimée.'); }); };
   const docs = history ? v.documentsHistory : v.documentsHistory.filter((d: any) => d.current);
@@ -42,6 +50,7 @@ export default function VehiclePage() {
           {v.status !== 'retired' && <button className="btn" onClick={() => { setNotice(''); setForm({ type: 'cost' }); }}>+ Dépense</button>}
           <button className="btn" onClick={() => { setNotice(''); setForm({ type: 'doc' }); }}>+ Échéance</button>
           <button className="btn" onClick={() => { setNotice(''); setForm({ type: 'edit' }); }}>Modifier</button>
+          {deletable && <button className="btn danger" disabled={busy} onClick={removeVehicle}>Supprimer</button>}
         </div>}
       </div>
       <Alert>{error}</Alert>

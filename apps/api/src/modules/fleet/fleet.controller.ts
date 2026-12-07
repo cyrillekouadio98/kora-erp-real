@@ -275,6 +275,28 @@ export class FleetController {
     });
   }
 
+  /**
+   * Suppression d'un véhicule créé par erreur : refusée tant qu'une de ses dépenses est enregistrée en trésorerie (à contre-passer d'abord).
+   * Ses échéances, dépenses de suivi et relevés de compteur sont supprimés avec lui. Un véhicule réel qui quitte la flotte se « sort » plutôt.
+   */
+  @Permission('purchases.cancel') @RequireFeature(FEATURE)
+  @Delete('vehicles/:id')
+  remove(@Tenant() t: TenantInfo, @Param('id') id: string) {
+    return this.db.tenant(t.ctx, async (trx) => {
+      const v = await this.vehicle(trx, t, id, true);
+      const paid = await trx.selectFrom('fleet_cost as c').innerJoin('treasury_movement as m', (j) => j.onRef('m.id', '=', 'c.movement_id').onRef('m.company_id', '=', 'c.company_id'))
+        .select((eb) => eb.fn.countAll<string>().as('n')).where('c.vehicle_id', '=', id).where('m.reversed_by', 'is', null).executeTakeFirst();
+      const n = Number(paid?.n ?? 0);
+      if (n) throw conflict(`${n > 1 ? `${n} dépenses de ce véhicule sont enregistrées` : 'Une dépense de ce véhicule est enregistrée'} en trésorerie : contre-passez-${n > 1 ? 'les' : 'la'} depuis la trésorerie avant de supprimer le véhicule, ou sortez-le simplement de la flotte.`, 'vehicle_in_treasury');
+      const count = async (table: 'fleet_cost' | 'fleet_document' | 'fleet_odometer') =>
+        Number((await trx.selectFrom(table).select((eb) => eb.fn.countAll<string>().as('n')).where('vehicle_id', '=', id).executeTakeFirst())?.n ?? 0);
+      const removed = { costs: await count('fleet_cost'), documents: await count('fleet_document'), readings: await count('fleet_odometer') };
+      await trx.deleteFrom('fleet_vehicle').where('id', '=', id).execute();
+      await this.audit.tenant(trx, t.ctx, { action: 'fleet.vehicle_deleted', entityType: 'fleet_vehicle', entityId: id, data: { plate: v.plate, ...removed } });
+      return { ok: true, ...removed };
+    });
+  }
+
   @Permission('purchases.create') @RequireFeature(FEATURE)
   @Post('vehicles/:id/documents')
   addDocument(@Tenant() t: TenantInfo, @Param('id') id: string, @Body() body: unknown) {

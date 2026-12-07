@@ -154,6 +154,22 @@ describe('Gestion de flotte', () => {
     expect((await owner.agent.get(`/company/fleet/vehicles/${hilux}`)).body).toMatchObject({ odometer: 46_100, lastReading: { date: day(-5), odometer: 46_100 } });
   });
 
+  it("supprime un véhicule créé par erreur, sauf s'il a des dépenses en trésorerie", async () => {
+    const x = (await owner.agent.post('/company/fleet/vehicles').send({ plate: 'ERR 001', initialOdometer: 1000 })).body.id;
+    await owner.agent.post(`/company/fleet/vehicles/${x}/documents`).send({ kind: 'insurance', expiresOn: day(100) });
+    await owner.agent.post(`/company/fleet/vehicles/${x}/odometer`).send({ date: day(0), odometer: 1200 });
+    await owner.agent.post(`/company/fleet/vehicles/${x}/costs`).send({ date: day(-1), kind: 'toll', label: 'Péage', amount: 1_000 });
+    const paid = (await owner.agent.post(`/company/fleet/vehicles/${x}/costs`).send({ date: day(-1), kind: 'fuel', label: 'Plein', amount: 10_000, accountId: acc.cash })).body;
+    expect((await reader.delete(`/company/fleet/vehicles/${x}`)).status).toBe(403);
+    expect((await owner.agent.delete(`/company/fleet/vehicles/${x}`)).body.error.code).toBe('vehicle_in_treasury');
+    await owner.agent.post(`/company/treasury/movements/${paid.movementId}/reverse`).send({ reason: 'véhicule saisi par erreur' });
+    expect((await owner.agent.delete(`/company/fleet/vehicles/${x}`)).body).toEqual({ ok: true, costs: 2, documents: 1, readings: 1 });
+    expect((await owner.agent.get(`/company/fleet/vehicles/${x}`)).status).toBe(404);
+    expect((await owner.agent.get('/company/fleet')).body.vehicles.some((v: any) => v.id === x)).toBe(false);
+    // Le même numéro d'immatriculation peut être ressaisi correctement.
+    expect((await owner.agent.post('/company/fleet/vehicles').send({ plate: 'ERR 001' })).status).toBe(201);
+  });
+
   it('ne se désactive plus une fois utilisée', async () => {
     expect((await sales.agent.put(`/platform/companies/${owner.companyId}/features/fleet`).send({ enabled: false })).body.error.code).toBe('feature_in_use');
   });
