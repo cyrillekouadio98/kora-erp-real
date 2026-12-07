@@ -136,6 +136,20 @@ describe('Gestion locative', () => {
     expect((await owner.agent.get('/company/rentals')).body.properties[0].units.find((u: any) => u.id === parking).state).toBe('vacant');
   });
 
+  it("supprime un bail créé par erreur, tant qu'aucun appel n'est émis ni caution en trésorerie", async () => {
+    const c = (await owner.agent.post('/company/rentals/leases').send({ unitId: parking, contactId: tenantA, startDate: monthStart(0), rent: 25_000, deposit: 50_000 })).body.id;
+    expect((await owner.agent.post('/company/rentals/run').send({ leaseId: c })).body.created).toBe(1);
+    const dep = (await owner.agent.post(`/company/rentals/leases/${c}/deposit`).send({ accountId: acc.cash })).body;
+    expect((await owner.agent.delete(`/company/rentals/leases/${c}`)).body.error.code).toBe('deposit_received');
+    await owner.agent.post(`/company/treasury/movements/${dep.movementId}/reverse`).send({ reason: 'bail saisi par erreur' });
+    // Un bail avec un appel émis ne se supprime pas : on y met fin.
+    expect((await owner.agent.delete(`/company/rentals/leases/${leaseA}`)).body.error.code).toBe('lease_invoiced');
+    expect((await owner.agent.delete(`/company/rentals/leases/${c}`)).body).toEqual({ ok: true, drafts: 1 });
+    expect((await owner.agent.get(`/company/rentals/leases/${c}`)).status).toBe(404);
+    expect((await owner.agent.get('/company/rentals/drafts')).body.some((d: any) => d.lease.id === c)).toBe(false);
+    expect((await owner.agent.get('/company/rentals')).body.properties[0].units.find((u: any) => u.id === parking).state).toBe('vacant');
+  });
+
   it('ne se désactive plus une fois utilisée', async () => {
     expect((await sales.agent.put(`/platform/companies/${owner.companyId}/features/rentals`).send({ enabled: false })).body.error.code).toBe('feature_in_use');
   });

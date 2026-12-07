@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { date, money } from '@/lib/format';
 import { useSession } from '@/components/session';
@@ -14,6 +14,7 @@ const INVOICE_STATUS: Record<string, [string, 'ok' | 'warn' | 'crit' | 'mute']> 
 export default function LeasePage() {
   const { id } = useParams<{ id: string }>();
   const { has, can, ctx } = useSession();
+  const router = useRouter();
   const [l, setL] = useState<any>(null);
   const [form, setForm] = useState<null | 'revise' | 'end' | 'deposit' | 'refund'>(null);
   const [f, setF] = useState<any>({});
@@ -30,6 +31,13 @@ export default function LeasePage() {
   const done = (msg: string) => { setForm(null); setNotice(msg); load(); };
   const prepare = () => run(async () => { const r = await api<any>('/company/rentals/run', { body: { leaseId: l.id } }); done(r.created ? `${r.created} appel${r.created > 1 ? 's' : ''} de loyer préparé${r.created > 1 ? 's' : ''} en brouillon.` : 'Aucun appel de loyer à préparer.'); });
   const active = l.status === 'active';
+  // Suppression d'un bail saisi par erreur : seulement tant qu'aucun appel de loyer n'est émis.
+  const deletable = can('sales.cancel') && !ctx?.readOnly && l.invoices.every((i: any) => i.status === 'draft' && !i.number);
+  const remove = () => {
+    const drafts = l.invoices.length;
+    if (!window.confirm(`Supprimer définitivement le bail ${l.number} (${l.tenant.name}) ?${drafts ? ` ${drafts > 1 ? `Ses ${drafts} appels de loyer en brouillon seront supprimés aussi.` : 'Son appel de loyer en brouillon sera supprimé aussi.'}` : ''} Le lot redeviendra libre.`)) return;
+    run(async () => { await api(`/company/rentals/leases/${l.id}`, { method: 'DELETE' }); router.push('/app/locations/baux'); });
+  };
   return (
     <>
       <div className="page-head"><div>
@@ -41,7 +49,9 @@ export default function LeasePage() {
           {l.due && <button className="btn primary" disabled={busy} onClick={prepare}>Préparer l&apos;appel de loyer</button>}
           <button className="btn" onClick={() => { setF({ rent: l.rent, charges: l.charges, vatRate: l.vatRate, paymentDays: l.paymentDays, deposit: l.deposit.amount, notes: l.notes ?? '' }); setForm('revise'); }}>Réviser</button>
           {!l.endDate && <button className="btn" onClick={() => { setF({ endDate: today() }); setForm('end'); }}>Fin du bail</button>}
+          {deletable && <button className="btn danger" disabled={busy} onClick={remove}>Supprimer</button>}
         </div>}
+        {!(writable && active) && deletable && <div className="row"><button className="btn danger" disabled={busy} onClick={remove}>Supprimer</button></div>}
       </div>
       <Alert>{error}</Alert>
       {notice && <Alert kind="ok">{notice}</Alert>}

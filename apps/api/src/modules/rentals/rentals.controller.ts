@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { sql } from 'kysely';
 import { z } from 'zod';
@@ -377,6 +377,30 @@ export class RentalsController {
       await trx.updateTable('rental_lease').set({ end_date: endDate, ...(ended ? { status: 'ended' } : {}), updated_at: new Date() }).where('id', '=', id).execute();
       await this.audit.tenant(trx, t.ctx, { action: 'rental.lease_ended', entityType: 'rental_lease', entityId: id, data: { number: l.number, endDate } });
       return { ok: true, ended };
+    });
+  }
+
+  /**
+   * Suppression d'un bail créé par erreur : possible tant qu'aucun appel de loyer n'a reçu de numéro et que la caution n'est pas
+   * (ou plus) en trésorerie. Les appels encore en brouillon sont supprimés avec lui ; le lot redevient libre.
+   */
+  @Permission('sales.cancel') @RequireFeature(FEATURE)
+  @Delete('leases/:id')
+  removeLease(@Tenant() t: TenantInfo, @Param('id') id: string) {
+    return this.db.tenant(t.ctx, async (trx) => {
+      const l = await this.lease(trx, t, id, true);
+      const docs = await trx.selectFrom('sales_document').select(['id', 'status', 'number']).where('lease_id', '=', id).execute();
+      const issued = docs.filter((d) => d.status !== 'draft' || d.number);
+      if (issued.length) throw conflict(`Le bail ${l.number} a déjà ${issued.length > 1 ? `${issued.length} appels de loyer émis` : 'un appel de loyer émis'} : il ne se supprime plus. Mettez-y fin à la date de départ du locataire, et annulez au besoin les appels par un avoir.`, 'lease_invoiced');
+      for (const mId of [l.deposit_movement_id, l.deposit_refund_movement_id]) {
+        if (!mId) continue;
+        const m = await trx.selectFrom('treasury_movement').select('reversed_by').where('id', '=', mId).executeTakeFirst();
+        if (m && !m.reversed_by) throw conflict('La caution de ce bail est enregistrée en trésorerie : contre-passez son mouvement depuis la trésorerie avant de supprimer le bail.', 'deposit_received');
+      }
+      if (docs.length) await trx.deleteFrom('sales_document').where('lease_id', '=', id).where('status', '=', 'draft').where('number', 'is', null).execute();
+      await trx.deleteFrom('rental_lease').where('id', '=', id).execute();
+      await this.audit.tenant(trx, t.ctx, { action: 'rental.lease_deleted', entityType: 'rental_lease', entityId: id, data: { number: l.number, contactId: l.contact_id, unitId: l.unit_id, drafts: docs.length } });
+      return { ok: true, drafts: docs.length };
     });
   }
 
