@@ -130,6 +130,8 @@ export class RentalsController {
         .selectAll('l').select(['c.name as tenant']), t, 'l.site_id')
         .where((w) => w.or([w('l.end_date', 'is', null), w('l.end_date', '>=', day), w('l.status', '=', 'active')])).orderBy('l.start_date').execute();
       const open = await this.openInvoices(trx, t);
+      // Lots ayant (ou ayant eu) un bail : ils s'archivent, ils ne se suppriment pas.
+      const leased = new Set((units.length ? await trx.selectFrom('rental_lease').select('unit_id').distinct().where('unit_id', 'in', units.map((u) => u.id)).execute() : []).map((r) => r.unit_id));
       const monthStart = `${day.slice(0, 7)}-01`;
       const billed = await inScope(trx.selectFrom('sales_document').select([sql<string>`coalesce(sum(total_ttc), 0)`.as('ttc')])
         .where('lease_id', 'is not', null).where('type', '=', 'invoice').where('status', 'not in', ['draft', 'cancelled']).where('period_start', '>=', monthStart), t, 'site_id').executeTakeFirstOrThrow();
@@ -143,7 +145,7 @@ export class RentalsController {
         const unpaid = current ? open.filter((o) => o.leaseId === current.id && o.overdue).reduce((s, o) => s + o.balance, 0) : 0;
         return {
           id: u.id, name: u.name, kind: u.kind, area: u.area === null ? null : Number(u.area), rent: u.rent === null ? null : Number(u.rent), charges: u.charges === null ? null : Number(u.charges),
-          notes: u.notes, archived: !!u.archived_at,
+          notes: u.notes, archived: !!u.archived_at, hasLeases: leased.has(u.id),
           state: current ? (current.end_date && current.end_date <= addDays(day, ENDING_WARNING_DAYS) ? 'ending' : 'occupied') : 'vacant',
           lease: current ? { id: current.id, number: current.number, tenant: current.tenant, rent: Number(current.rent), charges: Number(current.charges), endDate: current.end_date, unpaid } : null,
           upcoming: next ? { id: next.id, number: next.number, tenant: next.tenant, startDate: next.start_date } : null,
@@ -262,6 +264,36 @@ export class RentalsController {
       if (input.archived !== undefined) patch.archived_at = input.archived ? new Date() : null;
       if (Object.keys(patch).length) await trx.updateTable('rental_unit').set(patch).where('id', '=', id).execute();
       return { ok: true };
+    });
+  }
+
+  /** Suppression d'un lot saisi par erreur : seulement s'il n'a jamais eu de bail (sinon on l'archive, pour garder l'historique). */
+  @Permission('sales.cancel') @RequireFeature(FEATURE)
+  @Delete('units/:id')
+  removeUnit(@Tenant() t: TenantInfo, @Param('id') id: string) {
+    return this.db.tenant(t.ctx, async (trx) => {
+      const u = await this.unit(trx, t, id);
+      const l = await trx.selectFrom('rental_lease').select('number').where('unit_id', '=', id).executeTakeFirst();
+      if (l) throw conflict(`Le lot « ${u.name} » a déjà eu un bail (${l.number}) : archivez-le plutôt, pour garder son historique.`, 'unit_has_leases');
+      await trx.deleteFrom('rental_unit').where('id', '=', id).execute();
+      await this.audit.tenant(trx, t.ctx, { action: 'rental.unit_deleted', entityType: 'rental_unit', entityId: id, data: { property: u.property_name, name: u.name } });
+      return { ok: true };
+    });
+  }
+
+  /** Suppression d'un bien saisi par erreur, avec ses lots : seulement si aucun de ses lots n'a jamais eu de bail. */
+  @Permission('sales.cancel') @RequireFeature(FEATURE)
+  @Delete('properties/:id')
+  removeProperty(@Tenant() t: TenantInfo, @Param('id') id: string) {
+    return this.db.tenant(t.ctx, async (trx) => {
+      const p = await this.property(trx, t, id);
+      const l = await trx.selectFrom('rental_lease as l').innerJoin('rental_unit as u', (j) => j.onRef('u.id', '=', 'l.unit_id').onRef('u.company_id', '=', 'l.company_id'))
+        .select(['l.number', 'u.name']).where('u.property_id', '=', id).executeTakeFirst();
+      if (l) throw conflict(`Le lot « ${l.name} » de ce bien a déjà eu un bail (${l.number}) : le bien ne se supprime plus. Archivez ses lots plutôt.`, 'property_has_leases');
+      const units = await trx.deleteFrom('rental_unit').where('property_id', '=', id).returning('id').execute();
+      await trx.deleteFrom('rental_property').where('id', '=', id).execute();
+      await this.audit.tenant(trx, t.ctx, { action: 'rental.property_deleted', entityType: 'rental_property', entityId: id, data: { name: p.name, units: units.length } });
+      return { ok: true, units: units.length };
     });
   }
 

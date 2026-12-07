@@ -150,6 +150,22 @@ describe('Gestion locative', () => {
     expect((await owner.agent.get('/company/rentals')).body.properties[0].units.find((u: any) => u.id === parking).state).toBe('vacant');
   });
 
+  it("supprime un lot ou un bien saisi par erreur, tant qu'aucun bail n'y a été signé", async () => {
+    const villa = (await owner.agent.post('/company/rentals/properties').send({ name: 'Villa erronée' })).body.id;
+    const u1 = (await owner.agent.post(`/company/rentals/properties/${villa}/units`).send({ name: 'Studio 1', kind: 'studio' })).body.id;
+    await owner.agent.post(`/company/rentals/properties/${villa}/units`).send({ name: 'Studio 2', kind: 'studio' });
+    let d = (await owner.agent.get('/company/rentals')).body;
+    expect(d.properties.find((p: any) => p.id === building).units.find((u: any) => u.id === apt).hasLeases).toBe(true);
+    expect(d.properties.find((p: any) => p.id === villa).units.map((u: any) => u.hasLeases)).toEqual([false, false]);
+    // Un lot ou un bien qui a connu un bail se garde (archivage).
+    expect((await owner.agent.delete(`/company/rentals/units/${apt}`)).body.error.code).toBe('unit_has_leases');
+    expect((await owner.agent.delete(`/company/rentals/properties/${building}`)).body.error.code).toBe('property_has_leases');
+    expect((await owner.agent.delete(`/company/rentals/units/${u1}`)).body).toEqual({ ok: true });
+    expect((await owner.agent.delete(`/company/rentals/properties/${villa}`)).body).toEqual({ ok: true, units: 1 });
+    d = (await owner.agent.get('/company/rentals')).body;
+    expect(d.properties.some((p: any) => p.id === villa)).toBe(false);
+  });
+
   it('ne se désactive plus une fois utilisée', async () => {
     expect((await sales.agent.put(`/platform/companies/${owner.companyId}/features/rentals`).send({ enabled: false })).body.error.code).toBe('feature_in_use');
   });

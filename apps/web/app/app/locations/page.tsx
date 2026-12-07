@@ -26,6 +26,12 @@ export default function RentalsPage() {
   const done = (msg: string) => { setForm(null); setNotice(msg); load(); };
   const unarchive = (u: any) => run(async () => { await api(`/company/rentals/units/${u.id}`, { method: 'PATCH', body: { archived: false } }); done(`Lot ${u.name} restauré.`); });
   const archive = (u: any) => { if (window.confirm(`Archiver le lot « ${u.name} » ? Il ne sera plus proposé à la location.`)) run(async () => { await api(`/company/rentals/units/${u.id}`, { method: 'PATCH', body: { archived: true } }); done(`Lot ${u.name} archivé.`); }); };
+  const deletable = can('sales.cancel') && !ctx?.readOnly;
+  const removeUnit = (u: any) => { if (window.confirm(`Supprimer définitivement le lot « ${u.name} » ?`)) run(async () => { await api(`/company/rentals/units/${u.id}`, { method: 'DELETE' }); done(`Lot ${u.name} supprimé.`); }); };
+  const removeProperty = (p: any) => {
+    if (!window.confirm(`Supprimer définitivement le bien « ${p.name} »${p.units.length > 1 ? ` et ses ${p.units.length} lots` : p.units.length ? ' et son lot' : ''} ?`)) return;
+    run(async () => { await api(`/company/rentals/properties/${p.id}`, { method: 'DELETE' }); done(`Bien ${p.name} supprimé.`); });
+  };
   const t = d?.totals;
   return (
     <>
@@ -56,6 +62,7 @@ export default function RentalsPage() {
               <div className="row" style={{ justifyContent: 'space-between' }}>
                 <div><h2 style={{ margin: 0 }}>{p.name}</h2>{(p.address || p.city) && <div className="small muted">{[p.address, p.city].filter(Boolean).join(', ')}</div>}</div>
                 {writable && <div className="row"><button className="btn sm" onClick={() => setForm({ type: 'property', property: p })}>Modifier</button>
+                  {deletable && !p.units.some((u: any) => u.hasLeases) && <button className="btn sm danger" disabled={busy} onClick={() => removeProperty(p)}>Supprimer</button>}
                   <button className="btn sm primary" onClick={() => { setNotice(''); setForm({ type: 'unit', propertyId: p.id }); }}>+ Lot</button></div>}
               </div>
               {units.length ? <div className="table-wrap"><table>
@@ -73,9 +80,10 @@ export default function RentalsPage() {
                       {u.lease && <Link className="btn sm" href={`/app/locations/baux/${u.lease.id}`}>Bail {u.lease.number}</Link>}
                       <button className="btn sm" onClick={() => setForm({ type: 'unit', propertyId: p.id, unit: u })}>Modifier</button>
                       {u.archived ? <button className="btn sm" disabled={busy} onClick={() => unarchive(u)}>Restaurer</button> : !u.lease && !u.upcoming && <button className="btn sm" disabled={busy} onClick={() => archive(u)}>Archiver</button>}
+                      {deletable && !u.hasLeases && <button className="btn sm danger" disabled={busy} onClick={() => removeUnit(u)}>Supprimer</button>}
                     </div>}</td>
                   </tr>))}</tbody>
-              </table></div> : <p className="small muted" style={{ margin: 0 }}>Aucun lot : ajoutez les appartements, magasins ou bureaux de ce bien.</p>}
+              </table></div> : <p className="small muted" style={{ margin: 0 }}>{p.units.length ? `${p.units.length > 1 ? `Ses ${p.units.length} lots sont archivés` : 'Son lot est archivé'} : cochez « Afficher les lots archivés » en bas de page pour ${p.units.length > 1 ? 'les' : 'le'} voir.` : 'Aucun lot : ajoutez les appartements, magasins ou bureaux de ce bien.'}</p>}
             </section>
           );
         })}
