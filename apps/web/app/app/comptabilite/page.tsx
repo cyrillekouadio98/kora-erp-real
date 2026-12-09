@@ -91,7 +91,7 @@ function Report({ title, period, wide, tools, children }: { title: string; perio
   };
   return (
     <div className={`report${wide ? ' wide' : ''}`}>
-      <div className="row no-print" style={{ alignItems: 'flex-end' }}>{tools}
+      <div className="row no-print" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>{tools}
         <button className="btn sm" style={{ marginLeft: 'auto' }} onClick={print}>Imprimer / PDF</button></div>
       <header className="report-head">
         <div><b>{company?.name}</b>
@@ -841,6 +841,22 @@ function CashFlow({ period, version }: { period: any; version: number }) {
   const { data, error } = useLatest<any>(`/company/accounting/cash-flow?from=${period.from}&to=${period.to}`, [version]);
   if (error) return <Alert>{error}</Alert>;
   if (!data) return null;
+  return (
+    <Report title="Tableau des flux de trésorerie" period={between(data.current)}>
+      <div className="card">
+        <header className="no-print"><h2>Tableau des flux de trésorerie</h2><span className="small muted">du {date(data.current.from)} au {date(data.current.to)} · méthode indirecte SYSCOHADA révisé</span></header>
+        <CashFlowTable data={data} />
+        <p className="small muted" style={{ marginBottom: 0 }}>
+          Calculé à partir des écritures validées de la période, hors à-nouveaux et écriture de clôture. Trésorerie = comptes de classe 5 (banques, caisses, monnaie électronique, découverts).
+          CAFG = résultat net + dotations − reprises, hors résultats de cession. Les apports en nature et les acquisitions financées par crédit-bail ne sont pas retraités : à revoir avec votre expert-comptable pour la DSF.
+        </p>
+      </div>
+    </Report>
+  );
+}
+
+/** Tableau des flux (N et N−1) avec le contrôle de concordance de la trésorerie : onglet Flux et liasse fiscale. */
+function CashFlowTable({ data }: { data: any }) {
   const { current: n, previous: p } = data;
   const line = (key: string) => data.lines.find((l: any) => l.key === key);
   const cell = (x: number, strong?: boolean) => <td className="n" style={{ whiteSpace: 'nowrap', fontWeight: strong ? 700 : 400, color: x < 0 ? 'var(--crit)' : undefined }}>{x ? money(x) : '—'}</td>;
@@ -850,40 +866,33 @@ function CashFlow({ period, version }: { period: any; version: number }) {
   const head = (label: string) => <tr className="cf-head"><td /><td colSpan={3}>{label}</td></tr>;
   const year = (d: string) => `${date(d)}`;
   return (
-    <Report title="Tableau des flux de trésorerie" period={between(n)}>
-      <div className="card">
-        <header className="no-print"><h2>Tableau des flux de trésorerie</h2><span className="small muted">du {date(n.from)} au {date(n.to)} · méthode indirecte SYSCOHADA révisé</span></header>
+    <>
         <div className="table-wrap"><table className="cash-flow">
-          <thead><tr><th>Réf.</th><th>Libellé</th><th className="n">Exercice N<div className="small muted">{year(n.from)} – {year(n.to)}</div></th><th className="n">Exercice N−1<div className="small muted">{year(p.from)} – {year(p.to)}</div></th></tr></thead>
-          <tbody>
-            {row('ZA', `Trésorerie nette au ${date(n.from)} (trésorerie actif N − trésorerie passif N)`, n.ZA, p.ZA, true)}
-            {head("Flux de trésorerie provenant des activités opérationnelles")}
-            {flows(['FA', 'FB', 'FC', 'FD', 'FE'])}
-            {row('', <span className="small muted">Variation du BFR lié aux activités opérationnelles (FB + FC + FD + FE)</span>, n.workingCapital, p.workingCapital)}
-            {row('ZB', 'Flux de trésorerie provenant des activités opérationnelles (somme FA à FE)', n.ZB, p.ZB, true)}
-            {head("Flux de trésorerie provenant des activités d’investissement")}
-            {flows(['FF', 'FG', 'FH', 'FI', 'FJ'])}
-            {row('ZC', 'Flux de trésorerie provenant des activités d’investissement (somme FF à FJ)', n.ZC, p.ZC, true)}
-            {head('Flux de trésorerie provenant du financement par les capitaux propres')}
-            {flows(['FK', 'FL', 'FM', 'FN'])}
-            {row('ZD', 'Flux de trésorerie provenant des capitaux propres (somme FK à FN)', n.ZD, p.ZD, true)}
-            {head('Trésorerie provenant du financement par les capitaux étrangers')}
-            {flows(['FO', 'FP', 'FQ'])}
-            {row('ZE', 'Flux de trésorerie provenant des capitaux étrangers (somme FO à FQ)', n.ZE, p.ZE, true)}
-            {row('ZF', 'Flux de trésorerie provenant des activités de financement (D + E)', n.ZF, p.ZF, true)}
-            {row('ZG', 'Variation de la trésorerie nette de la période (B + C + F)', n.ZG, p.ZG, true)}
-            {row('ZH', `Trésorerie nette au ${date(n.to)} (G + A)`, n.ZH, p.ZH, true)}
-          </tbody>
-        </table></div>
-        <p className="small" style={{ marginBottom: 0 }}>
-          Contrôle : trésorerie au bilan au {date(n.to)} {money(n.closingTreasury)} {n.balanced ? <Pill tone="ok">concordant</Pill> : <Pill tone="crit">écart {money(n.closingTreasury - n.ZH)}</Pill>}
-        </p>
-        <p className="small muted" style={{ marginBottom: 0 }}>
-          Calculé à partir des écritures validées de la période, hors à-nouveaux et écriture de clôture. Trésorerie = comptes de classe 5 (banques, caisses, monnaie électronique, découverts).
-          CAFG = résultat net + dotations − reprises, hors résultats de cession. Les apports en nature et les acquisitions financées par crédit-bail ne sont pas retraités : à revoir avec votre expert-comptable pour la DSF.
-        </p>
-      </div>
-    </Report>
+        <thead><tr><th>Réf.</th><th>Libellé</th><th className="n">Exercice N<div className="small muted">{year(n.from)} – {year(n.to)}</div></th><th className="n">Exercice N−1<div className="small muted">{year(p.from)} – {year(p.to)}</div></th></tr></thead>
+        <tbody>
+          {row('ZA', `Trésorerie nette au ${date(n.from)} (trésorerie actif N − trésorerie passif N)`, n.ZA, p.ZA, true)}
+          {head("Flux de trésorerie provenant des activités opérationnelles")}
+          {flows(['FA', 'FB', 'FC', 'FD', 'FE'])}
+          {row('', <span className="small muted">Variation du BFR lié aux activités opérationnelles (FB + FC + FD + FE)</span>, n.workingCapital, p.workingCapital)}
+          {row('ZB', 'Flux de trésorerie provenant des activités opérationnelles (somme FA à FE)', n.ZB, p.ZB, true)}
+          {head("Flux de trésorerie provenant des activités d’investissement")}
+          {flows(['FF', 'FG', 'FH', 'FI', 'FJ'])}
+          {row('ZC', 'Flux de trésorerie provenant des activités d’investissement (somme FF à FJ)', n.ZC, p.ZC, true)}
+          {head('Flux de trésorerie provenant du financement par les capitaux propres')}
+          {flows(['FK', 'FL', 'FM', 'FN'])}
+          {row('ZD', 'Flux de trésorerie provenant des capitaux propres (somme FK à FN)', n.ZD, p.ZD, true)}
+          {head('Trésorerie provenant du financement par les capitaux étrangers')}
+          {flows(['FO', 'FP', 'FQ'])}
+          {row('ZE', 'Flux de trésorerie provenant des capitaux étrangers (somme FO à FQ)', n.ZE, p.ZE, true)}
+          {row('ZF', 'Flux de trésorerie provenant des activités de financement (D + E)', n.ZF, p.ZF, true)}
+          {row('ZG', 'Variation de la trésorerie nette de la période (B + C + F)', n.ZG, p.ZG, true)}
+          {row('ZH', `Trésorerie nette au ${date(n.to)} (G + A)`, n.ZH, p.ZH, true)}
+        </tbody>
+      </table></div>
+      <p className="small" style={{ marginBottom: 0 }}>
+        Contrôle : trésorerie au bilan au {date(n.to)} {money(n.closingTreasury)} {n.balanced ? <Pill tone="ok">concordant</Pill> : <Pill tone="crit">écart {money(n.closingTreasury - n.ZH)}</Pill>}
+      </p>
+    </>
   );
 }
 
@@ -973,41 +982,88 @@ function Suspense({ version, changed }: { version: number; changed: () => void }
 
 /* ---------- Aide à la DSF ---------- */
 
-const DSF_PARTS = [['id', 'Identification'], ['assets', 'Bilan actif'], ['liabilities', 'Bilan passif'], ['income', 'Compte de résultat'], ['fixed', 'Note 3 · Immobilisations'], ['checks', 'Contrôles']] as const;
+const DSF_PARTS = [['id', 'Identification'], ['assets', 'Bilan actif'], ['liabilities', 'Bilan passif'], ['income', 'Compte de résultat'], ['cashflow', 'Flux de trésorerie'],
+  ['fixed', 'Note 3 · Immobilisations'], ['notes', 'Notes annexes'], ['synthesis', 'Synthèse'], ['checks', 'Contrôles'], ['all', 'Liasse complète']] as const;
+type DsfPart = (typeof DSF_PARTS)[number][0];
 const ACTIVITIES: Record<string, string> = { trade: 'Commerce', services: 'Services', mixed: 'Commerce et services' };
+const SYNTHESIS: [string, string][] = [
+  ['revenue', 'Chiffre d’affaires (XB)'], ['valueAdded', 'Valeur ajoutée (XC)'], ['ebitda', 'Excédent brut d’exploitation (XD)'], ['operatingResult', 'Résultat d’exploitation (XE)'],
+  ['netResult', 'Résultat net (XI)'], ['caf', 'Capacité d’autofinancement'], ['equity', 'Capitaux propres (CP)'], ['totalAssets', 'Total du bilan (BZ)'],
+  ['workingCapital', 'Fonds de roulement (DF − AZ)'], ['workingCapitalNeed', 'Besoin en fonds de roulement (BK − DP)'], ['netCash', 'Trésorerie nette (BT − DT)'],
+];
+const RATIOS: [string, string][] = [
+  ['financialAutonomy', 'Autonomie financière (capitaux propres / total bilan)'], ['debtToEquity', 'Endettement (dettes financières / capitaux propres)'],
+  ['netMargin', 'Marge nette (résultat net / chiffre d’affaires)'], ['returnOnEquity', 'Rentabilité des capitaux propres'],
+  ['valueAddedRate', 'Taux de valeur ajoutée (VA / CA)'], ['staffCostShare', 'Part des charges de personnel dans la VA'],
+];
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toLocaleString('fr-FR')} %`);
 
 /**
- * Aide à la déclaration statistique et fiscale : les états de la liasse SYSCOHADA révisé (système normal) avec leurs références,
- * à reporter dans la liasse de la DGI (e-impots) ou à remettre au cabinet. Le tableau des flux de trésorerie a son propre onglet.
+ * Liasse fiscale SYSCOHADA révisé (système normal) : états, tableau des flux, notes annexes calculées, synthèse et contrôles,
+ * calculés en direct ou lus dans une archive figée à la clôture. À reporter dans la DSF (e-impots) ou à remettre au cabinet.
  */
 function Dsf({ version }: { version: number }) {
+  const { can, ctx } = useSession();
   const thisYear = Number(today().slice(0, 4));
   const [year, setYear] = useState(thisYear - 1);
-  const [part, setPart] = useState<(typeof DSF_PARTS)[number][0]>('id');
-  const { data: d, error } = useLatest<any>(`/company/accounting/dsf?year=${year}`, [version]);
+  const [part, setPart] = useState<DsfPart>('id');
+  const [source, setSource] = useState('live');
+  const [showEmpty, setShowEmpty] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const { busy, error: actionError, run } = useAction();
+  const { data: archives } = useLatest<any[]>('/company/accounting/dsf/archives', [version, refresh]);
+  const yearArchives = (archives ?? []).filter((a) => a.year === year);
+  useEffect(() => { setSource(yearArchives[0]?.id ?? 'live'); }, [year, archives?.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { data: live, error } = useLatest<any>(source === 'live' ? `/company/accounting/dsf?year=${year}` : null, [version, source]);
+  const { data: archived, error: archiveError } = useLatest<any>(source !== 'live' ? `/company/accounting/dsf/archives/${source}` : null, [source]);
+  const d = source === 'live' ? live : archived?.data;
+  const meta = source === 'live' ? null : archived;
+  const closed = d?.checks.find((c: any) => c.key === 'closed')?.ok;
   const failed = d?.checks.filter((c: any) => !c.ok && !c.warning).length ?? 0;
   const n = (v: number | undefined) => (v ? money(v) : '');
-  const exportCsv = () => d && downloadCsv(`DSF ${year}`, [
+  const notes = (d?.notes ?? []).filter((x: any) => showEmpty || !x.empty);
+
+  const exportCsv = () => d && downloadCsv(`Liasse ${year}${meta ? ` v${meta.version}` : ''}`, [
     ['Bilan actif', '', 'Brut', 'Amort./Dépréc.', `Net ${year}`, `Net ${year - 1}`],
     ...d.assets.map((r: any) => [r.ref, r.label, r.gross, r.depreciation, r.net, r.previous]), [],
     ['Bilan passif', '', '', '', `${year}`, `${year - 1}`],
     ...d.liabilities.map((r: any) => [r.ref, r.label, '', '', r.net, r.previous]), [],
     ['Compte de résultat', '', '', '', `${year}`, `${year - 1}`],
     ...d.income.map((r: any) => [r.ref, r.label, '', '', r.net, r.previous]), [],
+    ...(d.cashFlow ? [['Tableau des flux de trésorerie', '', '', '', `${year}`, `${year - 1}`],
+      ['ZA', 'Trésorerie nette d’ouverture', '', '', d.cashFlow.current.ZA, d.cashFlow.previous.ZA],
+      ...d.cashFlow.lines.map((l: any) => [l.ref, l.label, '', '', d.cashFlow.current.values[l.key], d.cashFlow.previous.values[l.key]]),
+      ...['ZB', 'ZC', 'ZD', 'ZE', 'ZF', 'ZG', 'ZH'].map((k) => [k, '', '', '', d.cashFlow.current[k], d.cashFlow.previous[k]]), []] : []),
     ['Note 3 — Immobilisations', '', 'Brut début', 'Augmentations', 'Diminutions', 'Brut fin', 'Amort. début', 'Dotations', 'Reprises', 'Amort. fin'],
-    ...d.fixedAssets.lines.map((l: any) => ['', l.label, l.gross.opening, l.gross.increase, l.gross.decrease, l.gross.closing, l.depreciation.opening, l.depreciation.increase, l.depreciation.decrease, l.depreciation.closing]),
+    ...d.fixedAssets.lines.map((l: any) => ['', l.label, l.gross.opening, l.gross.increase, l.gross.decrease, l.gross.closing, l.depreciation.opening, l.depreciation.increase, l.depreciation.decrease, l.depreciation.closing]), [],
+    ...(d.notes ?? []).flatMap((x: any) => x.kind === 'movement'
+      ? [[`Note ${x.key} — ${x.title}`, '', 'Début', 'Augmentations', 'Diminutions', 'Fin'], ...x.lines.map((l: any) => ['', l.label, l.opening, l.increase, l.decrease, l.closing]), []]
+      : [[`Note ${x.key} — ${x.title}`, '', `${year}`, `${year - 1}`, 'Variation %'], ...x.lines.map((l: any) => ['', l.label, l.current, l.previous, l.variation]), []]),
+    ...(d.synthesis ? [['Note 34 — Fiche de synthèse', '', `${year}`, `${year - 1}`],
+      ...SYNTHESIS.map(([k, l]) => ['', l, d.synthesis.current[k], d.synthesis.previous[k]]),
+      ...RATIOS.map(([k, l]) => ['', `${l} (%)`, d.synthesis.current.ratios[k], d.synthesis.previous.ratios[k]]), [],
+      ['Note 31 — Cinq derniers exercices', 'Exercice', 'Capital', 'Chiffre d’affaires', 'Résultat avant impôt', 'Impôt sur le résultat', 'Résultat net', 'Charges de personnel', 'Effectif'],
+      ...d.history.map((h: any) => ['', h.year, h.capital, h.revenue, h.resultBeforeTax, h.tax, h.netResult, h.staffCosts, h.staff])] : []),
   ]);
+
   const tools = <>
     <label className="field">Exercice
       <select className="input" value={year} onChange={(e) => setYear(Number(e.target.value))}>
         {Array.from({ length: 6 }, (_, i) => thisYear - i).map((y) => <option key={y} value={y}>{y}</option>)}</select></label>
-    <div className="row" role="tablist" aria-label="États de la liasse" style={{ gap: 4, flexWrap: 'wrap', paddingBottom: 2 }}>
+    <label className="field">Version
+      <select className="input" value={source} onChange={(e) => setSource(e.target.value)}>
+        {yearArchives.map((a) => <option key={a.id} value={a.id}>Archive v{a.version} du {date(a.generatedAt.slice(0, 10))}{a.trigger === 'closing' ? ' (clôture)' : ''}</option>)}
+        <option value="live">Calcul en direct</option></select></label>
+    <div className="row" role="tablist" aria-label="États de la liasse" style={{ gap: 4, flexWrap: 'wrap', paddingBottom: 2, minWidth: 0, flex: '1 1 100%', justifyContent: 'flex-start', order: 9 }}>
       {DSF_PARTS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={part === k} className={`btn sm${part === k ? ' primary' : ''}`} onClick={() => setPart(k)}>
         {l}{k === 'checks' && d && (failed ? <span className="dsf-badge bad">{failed}</span> : <span className="dsf-badge">✓</span>)}</button>)}
     </div>
     <button type="button" className="btn sm" disabled={!d} onClick={exportCsv}>Exporter (Excel)</button>
+    {closed && can('accounting.close') && !ctx?.readOnly && <button type="button" className="btn sm" disabled={busy} title="Fige de nouveau la liasse de cet exercice clôturé (après une régularisation, par exemple)"
+      onClick={() => run(async () => { const r = await api<any>(`/company/accounting/dsf/archives/${year}`, { body: {} }); setRefresh((x) => x + 1); setSource(r.id); })}>Archiver une nouvelle version</button>}
   </>;
   const title = DSF_PARTS.find(([k]) => k === part)![1];
+
   const sheet = (rows: any[], asset: boolean) => (
     <div className="table-wrap"><table className="dsf">
       <thead><tr><th>Réf.</th><th>Rubrique</th>{asset && <><th className="n">Brut</th><th className="n">Amort. / Dépréc.</th></>}<th className="n">Net {year}</th><th className="n">Net {year - 1}</th></tr></thead>
@@ -1019,36 +1075,72 @@ function Dsf({ version }: { version: number }) {
     </table></div>
   );
   const id = d?.identification;
+  const section = (k: DsfPart, body: React.ReactNode) => part === 'all'
+    ? <section key={k} className="dsf-section"><h2>{DSF_PARTS.find(([x]) => x === k)![1]}</h2>{body}</section> : part === k ? <div key={k}>{body}</div> : null;
+  const needsUpdate = d && !d.notes;
+
   return (
-    <Report title={`DSF ${year} · ${title}`} period={`Exercice du 01/01/${year} au 31/12/${year} · SYSCOHADA révisé, système normal`} tools={tools}>
-      <Alert>{error}</Alert>
+    <Report title={`Liasse ${year} · ${title}`} period={`Exercice du 01/01/${year} au 31/12/${year} · SYSCOHADA révisé, système normal${meta ? ` · archive v${meta.version}` : ''}`} tools={tools}>
+      <Alert>{error || archiveError || actionError}</Alert>
+      {meta && <Alert kind="info">Liasse figée le {date(meta.generatedAt.slice(0, 10))} à {meta.generatedAt.slice(11, 16)}{meta.trigger === 'closing' ? ' à la clôture de l’exercice' : ''}{meta.generatedBy ? ` par ${meta.generatedBy}` : ''} (version {meta.version}) : elle ne change plus, même si la comptabilité est modifiée ensuite.</Alert>}
+      {source === 'live' && closed === false && <Alert kind="info">Calcul en direct depuis les écritures validées. À la clôture de l’exercice, la liasse sera figée et archivée automatiquement.</Alert>}
       {d && failed > 0 && part !== 'checks' && <Alert kind="warn">{failed} contrôle{failed > 1 ? 's' : ''} à revoir avant de déclarer : <button type="button" className="btn sm" onClick={() => setPart('checks')}>Voir les contrôles</button></Alert>}
-      {d && part === 'id' && <div className="card"><table className="dsf-id"><tbody>
-        {([['Dénomination', id.name], ['Forme juridique', id.legalForm], ['N° de compte contribuable (NCC)', id.taxId], ['RCCM', id.rccm], ['Régime d’imposition', id.taxRegime],
-          ['N° employeur CNPS', id.cnpsNumber], ['Adresse', id.address], ['Téléphone', id.phone], ['E-mail', id.email], ['Activité', ACTIVITIES[id.activity] ?? id.activity],
-          ['Exercice', `du ${date(id.fiscalYear.start)} au ${date(id.fiscalYear.end)} (${id.fiscalYear.months} mois)`], ['Effectif au 31/12', id.staff],
-          ['Chiffre d’affaires (XB)', money(id.revenue)], ['Résultat net (XI)', money(id.result)]] as [string, any][]).map(([k, v]) => (
-          <tr key={k}><th>{k}</th><td>{v === null || v === undefined || v === '' ? <span className="muted">À compléter dans les paramètres de l’entreprise</span> : v}</td></tr>))}
-      </tbody></table></div>}
-      {d && part === 'assets' && sheet(d.assets, true)}
-      {d && part === 'liabilities' && sheet(d.liabilities, false)}
-      {d && part === 'income' && sheet(d.income, false)}
-      {d && part === 'fixed' && <div className="table-wrap"><table className="dsf">
-        <thead><tr><th rowSpan={2}>Rubrique</th><th colSpan={4} className="c">Valeurs brutes</th><th colSpan={4} className="c">Amortissements</th><th rowSpan={2} className="n">Net fin</th></tr>
-          <tr><th className="n">Début</th><th className="n">Augm.</th><th className="n">Dimin.</th><th className="n">Fin</th><th className="n">Début</th><th className="n">Dotations</th><th className="n">Reprises</th><th className="n">Fin</th></tr></thead>
-        <tbody>{[...d.fixedAssets.lines, { key: 'total', label: 'TOTAL', ...d.fixedAssets.total, total: true }].map((l: any) => (
-          <tr key={l.key} className={l.total ? 'total' : undefined}><td>{l.label}</td>
-            {(['opening', 'increase', 'decrease', 'closing'] as const).map((k) => <td key={`g${k}`} className="n">{n(l.gross[k])}</td>)}
-            {(['opening', 'increase', 'decrease', 'closing'] as const).map((k) => <td key={`d${k}`} className="n">{n(l.depreciation[k])}</td>)}
-            <td className="n">{n(l.gross.closing - l.depreciation.closing)}</td></tr>))}
-          {!d.fixedAssets.lines.length && <tr><td colSpan={10} className="muted" style={{ textAlign: 'center' }}>Aucune immobilisation sur l’exercice.</td></tr>}</tbody>
-      </table></div>}
-      {d && part === 'checks' && <div className="card"><ul className="dsf-checks">
-        {d.checks.map((c: any) => <li key={c.key} className={c.ok ? 'ok' : c.warning ? 'warn' : 'bad'}>
-          <span className="dot" aria-hidden="true">{c.ok ? '✓' : c.warning ? '!' : '✕'}</span>
-          <div><b>{c.label}</b>{c.detail && <div className="small muted">{c.detail}</div>}</div></li>)}
-      </ul>
-        <p className="small muted" style={{ margin: '10px 0 0' }}>Ces états reprennent les écritures validées de l’exercice. Le tableau des flux de trésorerie est dans « États financiers › Flux de trésorerie ». Les notes annexes autres que la note 3 restent à compléter avec votre expert-comptable.</p></div>}
+      {d && <>
+        {section('id', <div className="card"><table className="dsf-id"><tbody>
+          {([['Dénomination', id.name], ['Forme juridique', id.legalForm], ['N° de compte contribuable (NCC)', id.taxId], ['RCCM', id.rccm], ['Régime d’imposition', id.taxRegime],
+            ['N° employeur CNPS', id.cnpsNumber], ['Adresse', id.address], ['Téléphone', id.phone], ['E-mail', id.email], ['Activité', ACTIVITIES[id.activity] ?? id.activity],
+            ['Exercice', `du ${date(id.fiscalYear.start)} au ${date(id.fiscalYear.end)} (${id.fiscalYear.months} mois)`], ['Effectif au 31/12', id.staff],
+            ['Chiffre d’affaires (XB)', money(id.revenue)], ['Résultat net (XI)', money(id.result)]] as [string, any][]).map(([k, v]) => (
+            <tr key={k}><th>{k}</th><td>{v === null || v === undefined || v === '' ? <span className="muted">À compléter dans les paramètres de l’entreprise</span> : v}</td></tr>))}
+        </tbody></table></div>)}
+        {section('assets', sheet(d.assets, true))}
+        {section('liabilities', sheet(d.liabilities, false))}
+        {section('income', sheet(d.income, false))}
+        {section('cashflow', d.cashFlow ? <CashFlowTable data={d.cashFlow} /> : <p className="muted">Non repris dans cette archive.</p>)}
+        {section('fixed', <div className="table-wrap"><table className="dsf">
+          <thead><tr><th rowSpan={2}>Rubrique</th><th colSpan={4} className="c">Valeurs brutes</th><th colSpan={4} className="c">Amortissements</th><th rowSpan={2} className="n">Net fin</th></tr>
+            <tr><th className="n">Début</th><th className="n">Augm.</th><th className="n">Dimin.</th><th className="n">Fin</th><th className="n">Début</th><th className="n">Dotations</th><th className="n">Reprises</th><th className="n">Fin</th></tr></thead>
+          <tbody>{[...d.fixedAssets.lines, { key: 'total', label: 'TOTAL', ...d.fixedAssets.total, total: true }].map((l: any) => (
+            <tr key={l.key} className={l.total ? 'total' : undefined}><td>{l.label}</td>
+              {(['opening', 'increase', 'decrease', 'closing'] as const).map((k) => <td key={`g${k}`} className="n">{n(l.gross[k])}</td>)}
+              {(['opening', 'increase', 'decrease', 'closing'] as const).map((k) => <td key={`d${k}`} className="n">{n(l.depreciation[k])}</td>)}
+              <td className="n">{n(l.gross.closing - l.depreciation.closing)}</td></tr>))}
+            {!d.fixedAssets.lines.length && <tr><td colSpan={10} className="muted" style={{ textAlign: 'center' }}>Aucune immobilisation sur l’exercice.</td></tr>}</tbody>
+        </table></div>)}
+        {section('notes', needsUpdate ? <p className="muted">Cette archive ne contient pas encore les notes annexes.</p> : <>
+          <label className="row small no-print" style={{ gap: 6, marginBottom: 8 }}><input type="checkbox" checked={showEmpty} onChange={(e) => setShowEmpty(e.target.checked)} /> Afficher aussi les notes et les lignes sans montant</label>
+          {notes.map((x: any) => <div key={x.key} className="dsf-note">
+            <h3>Note {x.key} · {x.title}</h3>
+            <div className="table-wrap">{x.kind === 'movement'
+              ? <table className="dsf"><thead><tr><th>Rubrique</th><th className="n">Début</th><th className="n">Dotations</th><th className="n">Reprises</th><th className="n">Fin</th></tr></thead>
+                <tbody>{x.lines.filter((l: any) => showEmpty || l.total || l.opening || l.increase || l.closing).map((l: any) => <tr key={l.label} className={l.total ? 'total' : undefined}><td>{l.label}</td><td className="n">{n(l.opening)}</td><td className="n">{n(l.increase)}</td><td className="n">{n(l.decrease)}</td><td className="n">{n(l.closing)}</td></tr>)}</tbody></table>
+              : <table className="dsf"><thead><tr><th>Rubrique</th><th className="n">{year}</th><th className="n">{year - 1}</th><th className="n">Variation</th></tr></thead>
+                <tbody>{x.lines.filter((l: any) => showEmpty || l.total || l.current || l.previous).map((l: any, i: number) => <tr key={i} className={l.total ? 'total' : undefined} title={l.accounts?.length ? `Comptes : ${l.accounts.join(', ')}` : undefined}>
+                  <td>{l.label}</td><td className="n">{n(l.current)}</td><td className="n">{n(l.previous)}</td><td className="n">{l.variation === null ? '' : pct(l.variation)}</td></tr>)}</tbody></table>}</div>
+          </div>)}
+          {!notes.length && <p className="muted">Aucune note avec un montant sur l’exercice.</p>}
+          <div className="card dsf-manual"><b>Notes à compléter</b>
+            <p className="small muted" style={{ margin: '4px 0 8px' }}>Ces notes demandent des informations absentes des écritures. Elles seront saisissables dans Kora à la prochaine étape ; d’ici là, complétez-les avec votre expert-comptable.</p>
+            <ul className="small">{d.manualNotes.map((m: any) => <li key={m.key}>Note {m.key} · {m.title}</li>)}</ul></div>
+        </>)}
+        {section('synthesis', needsUpdate ? <p className="muted">Cette archive ne contient pas encore la fiche de synthèse.</p> : <>
+          <div className="dsf-note"><h3>Note 34 · Fiche de synthèse des principaux indicateurs</h3>
+            <div className="table-wrap"><table className="dsf"><thead><tr><th>Indicateur</th><th className="n">{year}</th><th className="n">{year - 1}</th></tr></thead>
+              <tbody>{SYNTHESIS.map(([k, l]) => <tr key={k}><td>{l}</td><td className="n">{money(d.synthesis.current[k])}</td><td className="n">{money(d.synthesis.previous[k])}</td></tr>)}
+                {RATIOS.map(([k, l]) => <tr key={k}><td>{l}</td><td className="n">{pct(d.synthesis.current.ratios[k])}</td><td className="n">{pct(d.synthesis.previous.ratios[k])}</td></tr>)}</tbody></table></div></div>
+          <div className="dsf-note"><h3>Note 31 · Résultats et autres éléments des cinq derniers exercices</h3>
+            <div className="table-wrap"><table className="dsf"><thead><tr><th>Exercice</th><th className="n">Capital</th><th className="n">Chiffre d’affaires</th><th className="n">Résultat avant impôt</th><th className="n">Impôt sur le résultat</th><th className="n">Résultat net</th><th className="n">Charges de personnel</th><th className="n">Effectif</th></tr></thead>
+              <tbody>{d.history.map((h: any) => <tr key={h.year}><td>{h.year}</td><td className="n">{money(h.capital)}</td><td className="n">{money(h.revenue)}</td><td className="n">{money(h.resultBeforeTax)}</td><td className="n">{money(h.tax)}</td><td className="n">{money(h.netResult)}</td><td className="n">{money(h.staffCosts)}</td><td className="n">{h.staff}</td></tr>)}
+                {!d.history.length && <tr><td colSpan={8} className="muted" style={{ textAlign: 'center' }}>Aucun exercice avec une activité.</td></tr>}</tbody></table></div>
+            <p className="small muted">La répartition du résultat (dividendes, réserves) se décide en assemblée : elle reste à compléter.</p></div>
+        </>)}
+        {section('checks', <div className="card"><ul className="dsf-checks">
+          {d.checks.map((c: any) => <li key={c.key} className={c.ok ? 'ok' : c.warning ? 'warn' : 'bad'}>
+            <span className="dot" aria-hidden="true">{c.ok ? '✓' : c.warning ? '!' : '✕'}</span>
+            <div><b>{c.label}</b>{c.detail && <div className="small muted">{c.detail}</div>}</div></li>)}
+        </ul>
+          <p className="small muted" style={{ margin: '10px 0 0' }}>Ces états reprennent les écritures validées de l’exercice. Les montants sont à reporter dans la DSF sur le portail de la DGI ou à remettre à votre expert-comptable, qui reste responsable de la liasse déposée.</p></div>)}
+      </>}
     </Report>
   );
 }

@@ -54,6 +54,7 @@ import { ExchangeRatesController, FxRevaluationController } from './modules/acco
 import { AccountantDashboardController } from './modules/accounting/accountant-dashboard.controller';
 import { AttachmentsController } from './modules/accounting/attachments.controller';
 import { CashFlowService } from './modules/accounting/cash-flow.service';
+import { LiasseService } from './modules/accounting/liasse.service';
 import { AccountingService } from './modules/accounting/accounting.service';
 import { BalancesService } from './modules/accounting/balances.service';
 import { FinancialService } from './modules/accounting/financial.service';
@@ -113,7 +114,7 @@ import { PlatformSupportController, SupportAccessController } from './modules/su
     ContactsController, ProductsController, ProductCategoriesController, PriceListsController, DunningController, CommissionsController, ContractsController, ProjectsController, FneController, SalesController, InvoiceCaptureController, PurchaseApprovalsController, PurchasesController, CashForecastController, TreasuryController, ReconciliationController, ExpensesController, FleetController, RentalsController, MessagesController, TasksController, AssetsController, OpportunitiesController, AccountingController, LetteringController, YearEndController, OpeningBalanceController, SageExportController, DsfController, AnalyticsController, BudgetsController, TaxReturnsController, ExchangeRatesController, FxRevaluationController, AccountantDashboardController, AttachmentsController, RestockController, StockController, PayrollController, DeclarationsController, PublicDocumentsController, EmailsController, LeaveController, DashboardController, JobsController, ProfitabilityController, ReportsController, SitesController, CalendarController, EvaluationsController, PosController, PosPublicController,
   ],
   providers: [
-    AuditService, SessionService, AuthService, ProvisioningService, EntitlementService, QuotaService, BillingService, BillingScheduler, SalesService, PurchasesService, PurchaseApprovalsService, TreasuryService, AccountingService, FinancialService, CashFlowService, FormationService, BalancesService, StockService, PayrollService, PayrollInsightsService, CommissionsService, ContractsService, ProjectsService, FneService, MailService, DunningService, LeaveService, DashboardService, ReportsService, CalendarService, EvaluationsService, SitesService, SetupService, PosService,
+    AuditService, SessionService, AuthService, ProvisioningService, EntitlementService, QuotaService, BillingService, BillingScheduler, SalesService, PurchasesService, PurchaseApprovalsService, TreasuryService, AccountingService, FinancialService, CashFlowService, LiasseService, FormationService, BalancesService, StockService, PayrollService, PayrollInsightsService, CommissionsService, ContractsService, ProjectsService, FneService, MailService, DunningService, LeaveService, DashboardService, ReportsService, CalendarService, EvaluationsService, SitesService, SetupService, PosService,
     { provide: APP_GUARD, useClass: AccessGuard },
     { provide: APP_FILTER, useClass: HttpExceptionFilter },
   ],

@@ -65,7 +65,7 @@ describe('Bilan, soldes de gestion et clôture d’exercice', () => {
 
   it('clôture : résultat porté au 131, exercice verrouillé, comptes de gestion soldés', async () => {
     const r = await owner.agent.post('/company/accounting/fiscal-years/2025/close').send({ acknowledgeWarnings: true });
-    expect(r.body).toEqual({ year: 2025, result: 180_000, lockedUntil: '2025-12-31' });
+    expect(r.body).toEqual({ year: 2025, result: 180_000, lockedUntil: '2025-12-31', liasseArchiveId: null });
     const entry = (await owner.agent.get('/company/accounting/entries').query({ q: 'CLOTURE-2025' })).body[0];
     const by = (a: string) => entry.lines.filter((l: any) => l.account === a).reduce((s: number, l: any) => s + l.debit - l.credit, 0);
     expect({ c701: by('701000'), c601: by('601000'), c681: by('681000'), c661: by('661000'), c131: by('131000') }).toEqual({ c701: 1_000_000, c601: -500_000, c681: -120_000, c661: -200_000, c131: -180_000 });

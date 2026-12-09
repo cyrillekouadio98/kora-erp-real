@@ -105,7 +105,8 @@ export class CashFlowService {
     return round(Number(r?.d ?? 0) - Number(r?.c ?? 0));
   }
 
-  private async period(trx: TenantTrx, from: string, to: string) {
+  /** TFT d'une période, dans une transaction ouverte (repris par la liasse). */
+  async period(trx: TenantTrx, from: string, to: string) {
     const rows = await trx.selectFrom('journal_line as l').innerJoin('journal_entry as e', (j) => j.onRef('e.id', '=', 'l.entry_id').onRef('e.company_id', '=', 'l.company_id'))
       .select((eb) => ['l.account_code as code', eb.fn.sum<string>('l.debit').as('d'), eb.fn.sum<string>('l.credit').as('c')])
       .where('e.status', '=', 'posted').where('e.date', '>=', from).where('e.date', '<=', to)

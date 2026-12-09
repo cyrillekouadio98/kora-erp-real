@@ -5,6 +5,7 @@ import { DatabaseService, TenantTrx } from '../../db/database.service';
 import { AuditService } from '../audit/audit.service';
 import { StockService } from '../stock/stock.service';
 import { AccountingService } from './accounting.service';
+import { LiasseService } from './liasse.service';
 import { cumulative } from '../assets/depreciation';
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -41,7 +42,7 @@ const SIG_BLOCKS: { key: string; label: string; plus?: string[]; minus?: string[
 
 @Injectable()
 export class FinancialService {
-  constructor(private readonly db: DatabaseService, private readonly accounting: AccountingService, private readonly stock: StockService, private readonly audit: AuditService) {}
+  constructor(private readonly db: DatabaseService, private readonly accounting: AccountingService, private readonly stock: StockService, private readonly audit: AuditService, private readonly liasse: LiasseService) {}
 
   /** Solde (débit − crédit) de chaque compte, écritures validées, sur une période. */
   private async balances(trx: TenantTrx, to: string, from?: string) {
@@ -239,7 +240,9 @@ export class FinancialService {
       }
       await trx.insertInto('fiscal_year_closing').values({ company_id: t.companyId, year, result: c.result, entry_id: entryId, warnings: JSON.stringify(c.warnings), closed_by: t.ctx.userId }).execute();
       await this.audit.tenant(trx, t.ctx, { action: 'accounting.year_closed', entityType: 'fiscal_year', entityId: String(year), data: { result: c.result, warnings: c.warnings } });
-      return { year, result: c.result, lockedUntil: c.end };
+      // Liasse fiscale figée à la clôture (aide à la DSF activée)
+      const archive = await this.liasse.archiveOnClosing(trx, t, year);
+      return { year, result: c.result, lockedUntil: c.end, liasseArchiveId: archive?.id ?? null };
     });
   }
 

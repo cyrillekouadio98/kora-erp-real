@@ -298,7 +298,7 @@ a.chain-step:hover { border-color: var(--accent); }
 }
 
 /* États comptables imprimables : en-tête d'entreprise, A4 (paysage pour les états larges), numéros de page */
-.report { display: grid; gap: 12px; }
+.report { display: grid; gap: 12px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .report-head { display: none; }
 @media print {
   .report { page: report; gap: 8px; }
@@ -1321,6 +1321,12 @@ table.dsf th.c { text-align: center; }
 .dsf-id th { text-align: left; width: 38%; color: var(--muted); font-weight: 600; text-transform: none; letter-spacing: 0; font-size: 14px; }
 .dsf-badge { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center; background: var(--surface-2); color: var(--ok, #1d8a4e); }
 .btn.primary .dsf-badge { background: rgba(255, 255, 255, .25); color: inherit; }
+.dsf-section { break-inside: auto; margin-bottom: 24px; }
+.dsf-section + .dsf-section { break-before: page; }
+.dsf-section > h2 { font-size: 18px; margin: 0 0 10px; }
+.dsf-note { margin-bottom: 18px; break-inside: avoid; }
+.dsf-note h3 { font-size: 15px; margin: 0 0 6px; }
+.dsf-manual ul { margin: 0; padding-left: 18px; columns: 2; }
 .dsf-badge.bad { background: var(--crit); color: #fff; }
 .dsf-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .dsf-checks li { display: flex; gap: 10px; align-items: flex-start; }
