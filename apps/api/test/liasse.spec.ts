@@ -52,6 +52,20 @@ describe('Liasse fiscale : notes annexes, flux, synthèse et archivage à la cl�
     expect(d.checks.find((c: any) => c.key === 'cashflow').ok).toBe(true);
   });
 
+  it('établit les états du système minimal de trésorerie (SMT)', async () => {
+    const { smt } = (await owner.agent.get('/company/accounting/dsf').query({ year })).body;
+    expect(smt.eligibility).toMatchObject({ eligible: true, revenue: 500_000 });
+    const v = (rows: any[]) => Object.fromEntries(rows.map((r: any) => [r.key, r.net]));
+    expect(v(smt.assets)).toEqual({ fixed: 500_000, stock: 0, receivables: 500_000, cash: 400_000, total: 1_400_000 });
+    expect(smt.assets[0]).toMatchObject({ gross: 600_000, depreciation: 100_000 });
+    expect(v(smt.liabilities)).toEqual({ equity: 1_000_000, result: 150_000, loans: 0, suppliers: 200_000, otherDebts: 50_000, overdraft: 0, total: 1_400_000 });
+    const inc = v(smt.income.lines);
+    expect([inc.goods, inc.purchases, inc.staff, inc.depreciation, smt.income.result.net]).toEqual([500_000, 200_000, 50_000, 100_000, 150_000]);
+    expect(smt.cash).toMatchObject({ opening: 1_000_000, totalReceipts: 0, totalPayments: 600_000, closing: 400_000, balanced: true });
+    expect(smt.cash.payments.find((p: any) => p.key === 'investments').amount).toBe(600_000);
+    expect(smt.debts.map((x: any) => x.net)).toEqual([500_000, 0, 200_000, 50_000, 0]);
+  });
+
   it('enregistre les notes à saisir, avec des propositions tirées de la comptabilité', async () => {
     const notes = (await owner.agent.get('/company/accounting/dsf/notes').query({ year })).body;
     expect(notes).toHaveLength(16);

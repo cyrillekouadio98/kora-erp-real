@@ -984,7 +984,9 @@ function Suspense({ version, changed }: { version: number; changed: () => void }
 
 const DSF_PARTS = [['id', 'Identification'], ['assets', 'Bilan actif'], ['liabilities', 'Bilan passif'], ['income', 'Compte de résultat'], ['cashflow', 'Flux de trésorerie'],
   ['fixed', 'Note 3 · Immobilisations'], ['notes', 'Notes annexes'], ['synthesis', 'Synthèse'], ['checks', 'Contrôles'], ['all', 'Liasse complète']] as const;
-type DsfPart = (typeof DSF_PARTS)[number][0];
+const SMT_PARTS = [['id', 'Identification'], ['smtSheet', 'Bilan'], ['smtIncome', 'Compte de résultat'], ['smtCash', 'Recettes et dépenses'],
+  ['fixed', 'Immobilisations'], ['smtDebts', 'Créances et dettes'], ['checks', 'Contrôles'], ['all', 'États complets']] as const;
+type DsfPart = (typeof DSF_PARTS)[number][0] | (typeof SMT_PARTS)[number][0];
 const ACTIVITIES: Record<string, string> = { trade: 'Commerce', services: 'Services', mixed: 'Commerce et services' };
 const SYNTHESIS: [string, string][] = [
   ['revenue', 'Chiffre d’affaires (XB)'], ['valueAdded', 'Valeur ajoutée (XC)'], ['ebitda', 'Excédent brut d’exploitation (XD)'], ['operatingResult', 'Résultat d’exploitation (XE)'],
@@ -1055,6 +1057,7 @@ function Dsf({ version }: { version: number }) {
   const thisYear = Number(today().slice(0, 4));
   const [year, setYear] = useState(thisYear - 1);
   const [part, setPart] = useState<DsfPart>('id');
+  const [chosen, setChosen] = useState<'normal' | 'smt' | null>(null);
   const [source, setSource] = useState('live');
   const [showEmpty, setShowEmpty] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -1066,11 +1069,27 @@ function Dsf({ version }: { version: number }) {
   const { data: archived, error: archiveError } = useLatest<any>(source !== 'live' ? `/company/accounting/dsf/archives/${source}` : null, [source]);
   const d = source === 'live' ? live : archived?.data;
   const meta = source === 'live' ? null : archived;
+  // Système : choisi, sinon le SMT si le chiffre d'affaires le permet (absent des archives antérieures : système normal).
+  const system: 'normal' | 'smt' = d?.smt ? (chosen ?? (d.smt.eligibility.eligible ? 'smt' : 'normal')) : 'normal';
+  const parts: readonly (readonly [DsfPart, string])[] = system === 'smt' ? SMT_PARTS : DSF_PARTS;
+  const pick = (s: 'normal' | 'smt') => { setChosen(s); if (!(s === 'smt' ? SMT_PARTS : DSF_PARTS).some(([k]) => k === part)) setPart('id'); };
   const closed = d?.checks.find((c: any) => c.key === 'closed')?.ok;
   const failed = d?.checks.filter((c: any) => !c.ok && !c.warning).length ?? 0;
   const n = (v: number | undefined) => (v ? money(v) : '');
   const notes = (d?.notes ?? []).filter((x: any) => showEmpty || !x.empty);
 
+  const smtRows = (rows: any[]) => rows.map((r: any) => ['', r.label, r.net, r.previous]);
+  const exportSmt = () => d && downloadCsv(`SMT ${year}${meta ? ` v${meta.version}` : ''}`, [
+    ['Bilan — actif', '', `${year}`, `${year - 1}`], ...smtRows(d.smt.assets), [],
+    ['Bilan — passif', '', `${year}`, `${year - 1}`], ...smtRows(d.smt.liabilities), [],
+    ['Compte de résultat', '', `${year}`, `${year - 1}`], ...smtRows(d.smt.income.lines),
+    ['', 'Total des produits', d.smt.income.totalIncome.net, d.smt.income.totalIncome.previous], ['', 'Total des charges', d.smt.income.totalCharges.net, d.smt.income.totalCharges.previous],
+    ['', 'RÉSULTAT DE L’EXERCICE', d.smt.income.result.net, d.smt.income.result.previous], [],
+    ['Recettes et dépenses de trésorerie', '', `${year}`], ['', 'Trésorerie au 1er janvier', d.smt.cash.opening],
+    ...d.smt.cash.receipts.map((r: any) => ['Recette', r.label, r.amount]), ['', 'Total des recettes', d.smt.cash.totalReceipts],
+    ...d.smt.cash.payments.map((r: any) => ['Dépense', r.label, r.amount]), ['', 'Total des dépenses', d.smt.cash.totalPayments], ['', 'Trésorerie au 31 décembre', d.smt.cash.closing], [],
+    ['Créances et dettes', '', `${year}`, `${year - 1}`], ...smtRows(d.smt.debts),
+  ]);
   const exportCsv = () => d && downloadCsv(`Liasse ${year}${meta ? ` v${meta.version}` : ''}`, [
     ['Bilan actif', '', 'Brut', 'Amort./Dépréc.', `Net ${year}`, `Net ${year - 1}`],
     ...d.assets.map((r: any) => [r.ref, r.label, r.gross, r.depreciation, r.net, r.previous]), [],
@@ -1101,19 +1120,22 @@ function Dsf({ version }: { version: number }) {
     <label className="field">Exercice
       <select className="input" value={year} onChange={(e) => setYear(Number(e.target.value))}>
         {Array.from({ length: 6 }, (_, i) => thisYear - i).map((y) => <option key={y} value={y}>{y}</option>)}</select></label>
+    {d?.smt && <label className="field">Système
+      <select className="input" value={system} onChange={(e) => pick(e.target.value as 'normal' | 'smt')}>
+        <option value="normal">Normal</option><option value="smt">Minimal de trésorerie (SMT)</option></select></label>}
     <label className="field">Version
       <select className="input" value={source} onChange={(e) => setSource(e.target.value)}>
         {yearArchives.map((a) => <option key={a.id} value={a.id}>Archive v{a.version} du {date(a.generatedAt.slice(0, 10))}{a.trigger === 'closing' ? ' (clôture)' : ''}</option>)}
         <option value="live">Calcul en direct</option></select></label>
     <div className="row" role="tablist" aria-label="États de la liasse" style={{ gap: 4, flexWrap: 'wrap', paddingBottom: 2, minWidth: 0, flex: '1 1 100%', justifyContent: 'flex-start', order: 9 }}>
-      {DSF_PARTS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={part === k} className={`btn sm${part === k ? ' primary' : ''}`} onClick={() => setPart(k)}>
+      {parts.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={part === k} className={`btn sm${part === k ? ' primary' : ''}`} onClick={() => setPart(k)}>
         {l}{k === 'checks' && d && (failed ? <span className="dsf-badge bad">{failed}</span> : <span className="dsf-badge">✓</span>)}</button>)}
     </div>
-    <button type="button" className="btn sm" disabled={!d} onClick={exportCsv}>Exporter (Excel)</button>
+    <button type="button" className="btn sm" disabled={!d} onClick={system === 'smt' ? exportSmt : exportCsv}>Exporter (Excel)</button>
     {closed && can('accounting.close') && !ctx?.readOnly && <button type="button" className="btn sm" disabled={busy} title="Fige de nouveau la liasse de cet exercice clôturé (après une régularisation, par exemple)"
       onClick={() => run(async () => { const r = await api<any>(`/company/accounting/dsf/archives/${year}`, { body: {} }); setRefresh((x) => x + 1); setSource(r.id); })}>Archiver une nouvelle version</button>}
   </>;
-  const title = DSF_PARTS.find(([k]) => k === part)![1];
+  const title = (parts.find(([k]) => k === part) ?? parts[0])[1];
 
   const sheet = (rows: any[], asset: boolean) => (
     <div className="table-wrap"><table className="dsf">
@@ -1126,12 +1148,16 @@ function Dsf({ version }: { version: number }) {
     </table></div>
   );
   const id = d?.identification;
-  const section = (k: DsfPart, body: React.ReactNode) => part === 'all'
-    ? <section key={k} className="dsf-section"><h2>{DSF_PARTS.find(([x]) => x === k)![1]}</h2>{body}</section> : part === k ? <div key={k}>{body}</div> : null;
+  const section = (k: DsfPart, body: React.ReactNode) => !parts.some(([x]) => x === k) ? null : part === 'all'
+    ? <section key={k} className="dsf-section"><h2>{parts.find(([x]) => x === k)![1]}</h2>{body}</section> : part === k ? <div key={k}>{body}</div> : null;
+  const smtTable = (rows: any[], first: string) => <div className="table-wrap"><table className="dsf">
+    <thead><tr><th>{first}</th><th className="n">{year}</th><th className="n">{year - 1}</th></tr></thead>
+    <tbody>{rows.map((r: any) => <tr key={r.key ?? r.label} className={r.total ? 'total' : undefined}><td>{r.label}{r.gross !== undefined && r.gross !== 0 && <div className="small muted">brut {money(r.gross)} · amortissements {money(r.depreciation)}</div>}</td><td className="n">{money(r.net)}</td><td className="n">{money(r.previous)}</td></tr>)}</tbody></table></div>;
+  const el = d?.smt?.eligibility;
   const needsUpdate = d && !d.notes;
 
   return (
-    <Report title={`Liasse ${year} · ${title}`} period={`Exercice du 01/01/${year} au 31/12/${year} · SYSCOHADA révisé, système normal${meta ? ` · archive v${meta.version}` : ''}`} tools={tools}>
+    <Report title={`Liasse ${year} · ${title}`} period={`Exercice du 01/01/${year} au 31/12/${year} · SYSCOHADA révisé, ${system === 'smt' ? 'système minimal de trésorerie' : 'système normal'}${meta ? ` · archive v${meta.version}` : ''}`} tools={tools}>
       <Alert>{error || archiveError || actionError}</Alert>
       {meta && <Alert kind="info">Liasse figée le {date(meta.generatedAt.slice(0, 10))} à {meta.generatedAt.slice(11, 16)}{meta.trigger === 'closing' ? ' à la clôture de l’exercice' : ''}{meta.generatedBy ? ` par ${meta.generatedBy}` : ''} (version {meta.version}) : elle ne change plus, même si la comptabilité est modifiée ensuite.</Alert>}
       {source === 'live' && closed === false && <Alert kind="info">Calcul en direct depuis les écritures validées. À la clôture de l’exercice, la liasse sera figée et archivée automatiquement.</Alert>}
@@ -1143,7 +1169,36 @@ function Dsf({ version }: { version: number }) {
             ['Exercice', `du ${date(id.fiscalYear.start)} au ${date(id.fiscalYear.end)} (${id.fiscalYear.months} mois)`], ['Effectif au 31/12', id.staff],
             ['Chiffre d’affaires (XB)', money(id.revenue)], ['Résultat net (XI)', money(id.result)]] as [string, any][]).map(([k, v]) => (
             <tr key={k}><th>{k}</th><td>{v === null || v === undefined || v === '' ? <span className="muted">À compléter dans les paramètres de l’entreprise</span> : v}</td></tr>))}
-        </tbody></table></div>)}
+        </tbody></table>
+          {el && <p className="small" style={{ margin: '10px 0 0' }}>{el.eligible
+            ? <>Chiffre d’affaires de {money(el.revenue)} : sous le plafond du système minimal de trésorerie ({money(el.threshold)}, {el.basis}). L’entreprise peut présenter des états simplifiés (SMT).</>
+            : <>Chiffre d’affaires de {money(el.revenue)} : au-dessus du plafond du système minimal de trésorerie ({money(el.threshold)}, {el.basis}). Le système normal s’applique.</>}</p>}</div>)}
+        {d.smt && section('smtSheet', <div className="grid2">
+          <div><h3 style={{ margin: '0 0 6px' }}>Actif</h3>{smtTable(d.smt.assets, 'Actif')}</div><div><h3 style={{ margin: '0 0 6px' }}>Passif</h3>{smtTable(d.smt.liabilities, 'Passif')}</div></div>)}
+        {d.smt && section('smtIncome', <div className="table-wrap"><table className="dsf">
+          <thead><tr><th>Rubrique</th><th className="n">{year}</th><th className="n">{year - 1}</th></tr></thead>
+          <tbody>
+            <tr className="total"><td colSpan={3}>Produits</td></tr>
+            {d.smt.income.lines.filter((l: any) => l.kind === 'income').map((l: any) => <tr key={l.key}><td>{l.label}</td><td className="n">{money(l.net)}</td><td className="n">{money(l.previous)}</td></tr>)}
+            <tr className="total"><td>Total des produits</td><td className="n">{money(d.smt.income.totalIncome.net)}</td><td className="n">{money(d.smt.income.totalIncome.previous)}</td></tr>
+            <tr className="total"><td colSpan={3}>Charges</td></tr>
+            {d.smt.income.lines.filter((l: any) => l.kind === 'charge').map((l: any) => <tr key={l.key}><td>{l.label}</td><td className="n">{money(l.net)}</td><td className="n">{money(l.previous)}</td></tr>)}
+            <tr className="total"><td>Total des charges</td><td className="n">{money(d.smt.income.totalCharges.net)}</td><td className="n">{money(d.smt.income.totalCharges.previous)}</td></tr>
+            <tr className="total"><td>RÉSULTAT DE L’EXERCICE (bénéfice + ou perte −)</td><td className="n">{money(d.smt.income.result.net)}</td><td className="n">{money(d.smt.income.result.previous)}</td></tr>
+          </tbody></table></div>)}
+        {d.smt && section('smtCash', <><div className="table-wrap"><table className="dsf">
+          <thead><tr><th>Rubrique</th><th className="n">{year}</th></tr></thead>
+          <tbody>
+            <tr className="total"><td>Trésorerie au 1er janvier</td><td className="n">{money(d.smt.cash.opening)}</td></tr>
+            {d.smt.cash.receipts.map((r: any) => <tr key={`r${r.key}`}><td>+ {r.label}</td><td className="n">{money(r.amount)}</td></tr>)}
+            <tr className="total"><td>Total des recettes</td><td className="n">{money(d.smt.cash.totalReceipts)}</td></tr>
+            {d.smt.cash.payments.map((r: any) => <tr key={`p${r.key}`}><td>− {r.label}</td><td className="n">{money(r.amount)}</td></tr>)}
+            <tr className="total"><td>Total des dépenses</td><td className="n">{money(d.smt.cash.totalPayments)}</td></tr>
+            <tr className="total"><td>Trésorerie au 31 décembre</td><td className="n">{money(d.smt.cash.closing)}</td></tr>
+          </tbody></table></div>
+          <p className="small" style={{ margin: '8px 0 0' }}>Contrôle : trésorerie d’ouverture + recettes − dépenses = {money(d.smt.cash.computed)} {d.smt.cash.balanced ? <Pill tone="ok">concordant</Pill> : <Pill tone="crit">écart {money(d.smt.cash.closing - d.smt.cash.computed)}</Pill>}</p>
+          <p className="small muted" style={{ margin: '4px 0 0' }}>Chaque encaissement ou décaissement (caisse, banque, monnaie électronique) est rangé selon la contrepartie de son écriture ; les virements entre vos comptes de trésorerie s’annulent.</p></>)}
+        {d.smt && section('smtDebts', smtTable(d.smt.debts, 'Créances et dettes'))}
         {section('assets', sheet(d.assets, true))}
         {section('liabilities', sheet(d.liabilities, false))}
         {section('income', sheet(d.income, false))}

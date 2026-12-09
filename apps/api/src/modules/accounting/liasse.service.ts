@@ -5,6 +5,7 @@ import { DatabaseService, TenantTrx } from '../../db/database.service';
 import { AuditService } from '../audit/audit.service';
 import { LINES as CASH_FLOW_LINES, CashFlowService } from './cash-flow.service';
 import { Balances, balanceSheet, fixedAssetNotes, incomeStatement, Movement } from './dsf';
+import { cashJournal, smtEligibility, smtStatements } from './smt';
 import { compareNotes, emptyContent, isFilled, MANUAL_NOTES, ManualContent, movementNotes, synthesis } from './liasse-notes';
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -108,8 +109,29 @@ export class LiasseService {
       { key: 'locked', label: 'Période verrouillée au 31/12', ok: !!co.accounting_locked_until && co.accounting_locked_until >= end, warning: true, detail: co.accounting_locked_until ? `Clôturée jusqu'au ${co.accounting_locked_until.split('-').reverse().join('/')}` : 'Aucune période verrouillée' },
     ];
 
+    // Système minimal de trésorerie : états simplifiés et recettes-dépenses de trésorerie de l'exercice
+    const cashLines = await trx.selectFrom('journal_line as l').innerJoin('journal_entry as e', (j) => j.onRef('e.id', '=', 'l.entry_id').onRef('e.company_id', '=', 'l.company_id'))
+      .select(['l.entry_id as entry', 'l.account_code as account', 'l.debit', 'l.credit'])
+      .where('e.status', '=', 'posted').where('e.date', '>=', start).where('e.date', '<=', end).where('e.journal_code', '!=', 'AN').where('e.source_type', '!=', 'year_closing')
+      .where('l.entry_id', 'in', (eb) => eb.selectFrom('journal_line as c').select('c.entry_id').where('c.account_code', 'like', '5%')).execute();
+    const pick = (r: string) => ({ ref: r, net: ref(sheet.assets, r) || ref(sheet.liabilities, r), previous: (sheet.assets.find((x) => x.ref === r) ?? sheet.liabilities.find((x) => x.ref === r))?.previous ?? 0 });
+    const smtBase = smtStatements(sheet.assets, sheet.liabilities, income.rows);
+    const smt = {
+      eligibility: smtEligibility(ref(income.rows, 'XB'), co.activity),
+      ...smtBase,
+      cash: cashJournal(cashLines.map((l) => ({ entry: l.entry, account: l.account, debit: Number(l.debit), credit: Number(l.credit) })), cashFlow.current.ZA, cashFlow.current.closingTreasury),
+      debts: [
+        { label: 'Clients', ...pick('BI') }, { label: 'Fournisseurs, avances versées et autres créances', net: round(ref(sheet.assets, 'BH') + ref(sheet.assets, 'BJ')), previous: round(pick('BH').previous + pick('BJ').previous) },
+        { label: 'Fournisseurs', ...pick('DJ') }, { label: 'Dettes fiscales et sociales', ...pick('DK') },
+        { label: 'Autres dettes (clients créditeurs, HAO, divers)', net: round(ref(sheet.liabilities, 'DH') + ref(sheet.liabilities, 'DI') + ref(sheet.liabilities, 'DM')), previous: round(pick('DH').previous + pick('DI').previous + pick('DM').previous) },
+      ].map((x) => ({ label: x.label, net: x.net, previous: x.previous })),
+    };
+    checks.push({ key: 'smt', label: 'SMT : bilan équilibré et résultat identique au système normal', warning: true,
+      ok: smtBase.assets.at(-1)!.net === smtBase.liabilities.at(-1)!.net && smtBase.income.result.net === income.result,
+      detail: `Actif ${fmt(smtBase.assets.at(-1)!.net)} · passif ${fmt(smtBase.liabilities.at(-1)!.net)} · résultat ${fmt(smtBase.income.result.net)}` } as any);
+
     return {
-      year, from: start, to: end, currency: co.currency,
+      year, from: start, to: end, currency: co.currency, smt,
       identification: {
         name: co.name, legalForm: co.legal_form, taxId: co.tax_id, rccm: co.rccm, taxRegime: co.tax_regime, cnpsNumber: co.cnps_employer_number ?? null,
         address: [co.address, co.city].filter(Boolean).join(', ') || null, phone: co.phone, email: co.email, activity: co.activity,

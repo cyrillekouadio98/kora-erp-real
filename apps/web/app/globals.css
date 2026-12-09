@@ -1318,6 +1318,7 @@ label.msg-person { cursor: pointer; }
 /* Aide à la DSF */
 table.dsf tr.total td { font-weight: 700; background: var(--surface-2); }
 table.dsf th.c { text-align: center; }
+table.dsf td.n, table.dsf th.n { white-space: nowrap; }
 .dsf-id th { text-align: left; width: 38%; color: var(--muted); font-weight: 600; text-transform: none; letter-spacing: 0; font-size: 14px; }
 .dsf-badge { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center; background: var(--surface-2); color: var(--ok, #1d8a4e); }
 .btn.primary .dsf-badge { background: rgba(255, 255, 255, .25); color: inherit; }

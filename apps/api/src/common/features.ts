@@ -104,8 +104,8 @@ export const FEATURES: FeatureDef[] = [
     description: "Export des écritures validées d'une période pour Sage 100 Comptabilité : fichier à colonnes pour un modèle d'import paramétrable, ou fichier au format Sage (.PNM), encodés en Windows-1252, codes tiers adaptés à Sage.",
   },
   {
-    key: 'dsf_help', version: '1.7', label: 'Aide à la DSF',
-    description: "Liasse fiscale SYSCOHADA révisé (système normal) : fiche d'identification, bilan actif et passif, compte de résultat aux références de la liasse (N et N-1), tableau des flux de trésorerie, notes annexes calculées depuis la comptabilité (immobilisations, stocks, créances, dettes, capitaux propres, charges et produits, provisions…), fiche de synthèse, résultats des cinq derniers exercices, contrôles de cohérence ; liasse figée et archivée automatiquement à la clôture de l'exercice ; impression et export Excel.",
+    key: 'dsf_help', version: '1.8', label: 'Aide à la DSF',
+    description: "Liasse fiscale SYSCOHADA révisé, système normal ou système minimal de trésorerie (SMT : bilan, compte de résultat, recettes et dépenses de trésorerie, créances et dettes, proposé selon le chiffre d'affaires). Système normal : fiche d'identification, bilan actif et passif, compte de résultat aux références de la liasse (N et N-1), tableau des flux de trésorerie, notes annexes calculées depuis la comptabilité (immobilisations, stocks, créances, dettes, capitaux propres, charges et produits, provisions…), fiche de synthèse, résultats des cinq derniers exercices, contrôles de cohérence ; liasse figée et archivée automatiquement à la clôture de l'exercice ; impression et export Excel.",
   },
   {
     key: 'analytics', version: '1.6', label: 'Comptabilité analytique',
