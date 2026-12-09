@@ -52,6 +52,26 @@ describe('Liasse fiscale : notes annexes, flux, synthèse et archivage à la cl�
     expect(d.checks.find((c: any) => c.key === 'cashflow').ok).toBe(true);
   });
 
+  it('enregistre les notes à saisir, avec des propositions tirées de la comptabilité', async () => {
+    const notes = (await owner.agent.get('/company/accounting/dsf/notes').query({ year })).body;
+    expect(notes).toHaveLength(16);
+    const n37 = notes.find((n: any) => n.key === '37');
+    expect(n37).toMatchObject({ saved: false, filled: true });
+    expect(n37.content.rows[0]).toEqual({ label: 'Résultat comptable avant impôt', amount: 150_000 });
+    expect(notes.find((n: any) => n.key === '38')).toMatchObject({ saved: false, filled: false, content: { texts: {}, rows: [] } });
+
+    const saved = await owner.agent.put(`/company/accounting/dsf/notes/${year}/38`).send({ texts: { events: '  Ouverture d’une agence à Bouaké en février.  ', other: 'ignoré' }, rows: [] });
+    expect(saved.body).toMatchObject({ key: '38', saved: true, filled: true, updatedBy: expect.any(String), content: { texts: { events: 'Ouverture d’une agence à Bouaké en février.' } } });
+    expect(saved.body.content.texts.other).toBeUndefined();
+    const debts = await owner.agent.put(`/company/accounting/dsf/notes/${year}/1`).send({ rows: [{ label: 'Emprunt BICICI', kind: 'Hypothèque', amount: '2500000.456', extra: 'x' }, { label: '', amount: '' }] });
+    expect(debts.body.content.rows).toEqual([{ label: 'Emprunt BICICI', kind: 'Hypothèque', amount: 2_500_000.46 }]);
+    expect((await owner.agent.put(`/company/accounting/dsf/notes/${year}/99`).send({ texts: {} })).body.error.code).toBe('not_found');
+    expect((await owner.agent.put(`/company/accounting/dsf/notes/${year}/2`).send({ texts: { methods: 'x' }, bad: 1 })).status).toBe(400);
+
+    const d = (await owner.agent.get('/company/accounting/dsf').query({ year })).body;
+    expect(d.checks.find((c: any) => c.key === 'manual')).toMatchObject({ ok: false, warning: true, detail: expect.stringContaining('3 sur 16') });
+  });
+
   it('fige la liasse à la clôture de l’exercice, puis en archive de nouvelles versions à la demande', async () => {
     expect((await owner.agent.get('/company/accounting/dsf/archives')).body).toEqual([]);
     expect((await owner.agent.post(`/company/accounting/dsf/archives/${year}`)).body.error.code).toBe('year_not_closed');
@@ -69,6 +89,7 @@ describe('Liasse fiscale : notes annexes, flux, synthèse et archivage à la cl�
     expect(a.data.liabilities.find((r: any) => r.ref === 'CJ').net).toBe(150_000);
     expect(a.data.checks.find((c: any) => c.key === 'closed').ok).toBe(true);
     expect(a.data.notes.length).toBeGreaterThan(20);
+    expect(a.data.manualNotes.find((m: any) => m.key === '38').content.texts.events).toContain('Bouaké');
 
     const again = await owner.agent.post(`/company/accounting/dsf/archives/${year}`);
     expect(again.body).toMatchObject({ version: 2 });

@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { AllowWhenReadOnly, Permission, Tenant } from '../../common/decorators';
@@ -8,8 +8,13 @@ import type { TenantInfo } from '../../common/request-context';
 import { parse } from '../../common/validation';
 import { DatabaseService } from '../../db/database.service';
 import { DSF_FEATURE, LiasseService } from './liasse.service';
+import { MANUAL_NOTES } from './liasse-notes';
 
 const yearSchema = z.coerce.number().int().min(2000).max(2100);
+const NoteSchema = z.object({
+  texts: z.record(z.string(), z.string().max(10_000)).default({}),
+  rows: z.array(z.record(z.string(), z.union([z.string().max(500), z.number(), z.null()]))).max(200).default([]),
+}).strict();
 
 /**
  * Aide à la déclaration statistique et fiscale (DSF) : liasse SYSCOHADA révisé (système normal) d'un exercice civil —
@@ -27,6 +32,27 @@ export class DsfController {
   dsf(@Tenant() t: TenantInfo, @Query() query: unknown) {
     const { year } = parse(z.object({ year: yearSchema }), query);
     return this.db.tenant(t.ctx, (trx) => this.liasse.build(trx, t.companyId, year));
+  }
+
+  /** Notes annexes à saisir de l'exercice : définition, contenu enregistré ou proposé. */
+  @Permission('accounting.read') @AllowWhenReadOnly()
+  @Get('notes')
+  notes(@Tenant() t: TenantInfo, @Query() query: unknown) {
+    const { year } = parse(z.object({ year: yearSchema }), query);
+    return this.db.tenant(t.ctx, async (trx) => (await this.liasse.build(trx, t.companyId, year)).manualNotes);
+  }
+
+  /** Enregistre une note saisie ; elle sera reprise dans la prochaine archive de la liasse. */
+  @Permission('accounting.update')
+  @Put('notes/:year/:key')
+  saveNote(@Tenant() t: TenantInfo, @Param('year') year: string, @Param('key') key: string, @Body() body: unknown) {
+    const y = parse(yearSchema, year);
+    if (!MANUAL_NOTES.some((d) => d.key === key)) throw notFound('Note annexe');
+    const content = parse(NoteSchema, body);
+    return this.db.tenant(t.ctx, async (trx) => {
+      await this.liasse.saveManualNote(trx, t, y, key, content);
+      return (await this.liasse.build(trx, t.companyId, y)).manualNotes.find((n) => n.key === key);
+    });
   }
 
   /** Liasses archivées (toutes versions), les plus récentes d'abord. */

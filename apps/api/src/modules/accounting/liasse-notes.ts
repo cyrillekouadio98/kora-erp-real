@@ -132,15 +132,58 @@ export const MOVEMENT_NOTES: MovementNote[] = [
     c('Dépréciations des titres de placement et de trésorerie', ['59'], { exclude: ['599'] })] },
 ];
 
-/** Notes de la liasse qu'aucune écriture ne permet d'établir : informations à saisir. */
-export const MANUAL_NOTES = [
-  ['1', 'Dettes garanties et engagements financiers'], ['2', 'Informations obligatoires (règles et méthodes comptables)'],
-  ['3B', 'Biens pris en location-acquisition'], ['3D', 'Plus-values et moins-values de cession'], ['3E', 'Informations sur les réévaluations'],
-  ['15B', 'Autres fonds propres'], ['16B', 'Engagements de retraite et avantages assimilés'], ['16C', 'Actifs et passifs éventuels'],
-  ['27B', 'Effectifs, masse salariale et personnel extérieur'], ['32', 'Production de l’exercice'], ['33', 'Achats destinés à la production'],
-  ['35', 'Informations sociales, environnementales et sociétales'], ['36', 'Table des codes'], ['37', 'Détermination des impôts sur le résultat'],
-  ['38', 'Événements postérieurs à la clôture'], ['39', 'Changements de méthodes comptables'],
-] as const;
+/**
+ * Notes de la liasse qu'aucune écriture ne permet d'établir : informations à saisir, sous forme de textes nommés
+ * et/ou d'un tableau aux colonnes fixées. Certaines sont pré-remplies (voir LiasseService.suggestions).
+ */
+export interface ManualColumn { key: string; label: string; type: 'text' | 'number' | 'date' }
+export interface ManualNoteDef { key: string; title: string; help: string; texts?: { key: string; label: string }[]; columns?: ManualColumn[]; rows?: string[] }
+const col = (key: string, label: string, type: ManualColumn['type'] = 'number'): ManualColumn => ({ key, label, type });
+const label = (l = 'Nature') => col('label', l, 'text');
+
+export const MANUAL_NOTES: ManualNoteDef[] = [
+  { key: '1', title: 'Dettes garanties et engagements financiers', help: 'Dettes garanties par des sûretés réelles (hypothèque, nantissement, gage) et engagements donnés ou reçus (cautions, avals, effets escomptés non échus).',
+    columns: [label('Nature de la dette ou de l’engagement'), col('kind', 'Type (donné, reçu, sûreté…)', 'text'), col('amount', 'Montant')],
+    texts: [{ key: 'comment', label: 'Commentaire' }] },
+  { key: '2', title: 'Informations obligatoires', help: 'Déclaration de conformité au SYSCOHADA révisé, règles et méthodes comptables retenues, dérogations éventuelles.',
+    texts: [{ key: 'conformity', label: 'Déclaration de conformité' }, { key: 'methods', label: 'Règles et méthodes comptables (évaluation, amortissements, stocks…)' }, { key: 'derogations', label: 'Dérogations et leurs justifications' }] },
+  { key: '3B', title: 'Biens pris en location-acquisition', help: 'Biens utilisés en crédit-bail ou location-vente et non inscrits à l’actif.',
+    columns: [label('Bien'), col('value', 'Valeur d’origine'), col('months', 'Durée (mois)'), col('paid', 'Redevances de l’exercice'), col('remaining', 'Redevances restant à payer')] },
+  { key: '3D', title: 'Plus-values et moins-values de cession', help: 'Immobilisations cédées ou mises au rebut pendant l’exercice. Les biens sortis du registre des immobilisations sont proposés ; complétez le prix de cession.',
+    columns: [label('Bien cédé'), col('date', 'Date', 'date'), col('cost', 'Valeur d’origine'), col('depreciation', 'Amortissements'), col('nbv', 'Valeur nette'), col('price', 'Prix de cession'), col('gain', 'Plus ou moins-value')] },
+  { key: '3E', title: 'Informations sur les réévaluations', help: 'Réévaluations libres ou légales effectuées par l’entreprise.',
+    columns: [label('Élément réévalué'), col('before', 'Valeur avant'), col('after', 'Valeur réévaluée'), col('gap', 'Écart de réévaluation')], texts: [{ key: 'method', label: 'Méthode et date de la réévaluation' }] },
+  { key: '15B', title: 'Autres fonds propres', help: 'Titres participatifs, avances conditionnées et autres fonds propres.',
+    columns: [label(), col('current', 'Exercice N'), col('previous', 'Exercice N-1')] },
+  { key: '16B', title: 'Engagements de retraite et avantages assimilés', help: 'Indemnités de fin de carrière dues au personnel et hypothèses de calcul.',
+    columns: [label('Élément'), col('amount', 'Montant')], rows: ['Engagement à l’ouverture', 'Coût des services de l’exercice', 'Prestations versées', 'Engagement à la clôture'],
+    texts: [{ key: 'assumptions', label: 'Hypothèses (taux d’actualisation, âge de départ, rotation du personnel…)' }] },
+  { key: '16C', title: 'Actifs et passifs éventuels', help: 'Litiges, garanties et autres éléments dont l’issue est incertaine et non provisionnés.',
+    columns: [label(), col('amount', 'Montant estimé'), col('comment', 'Commentaire', 'text')] },
+  { key: '27B', title: 'Effectifs, masse salariale et personnel extérieur', help: 'Effectif au 31/12 par catégorie, nationaux et non nationaux, et masse salariale. Les catégories du fichier du personnel sont proposées.',
+    columns: [label('Catégorie'), col('national', 'Nationaux'), col('foreign', 'Non nationaux'), col('total', 'Total'), col('payroll', 'Masse salariale'), col('external', 'Personnel extérieur')] },
+  { key: '32', title: 'Production de l’exercice', help: 'Production vendue, stockée et immobilisée par produit (entreprises de production).',
+    columns: [label('Produit'), col('unit', 'Unité', 'text'), col('quantity', 'Quantité'), col('value', 'Valeur')] },
+  { key: '33', title: 'Achats destinés à la production', help: 'Matières et fournitures achetées pour la production, par nature.',
+    columns: [label('Matière ou fourniture'), col('unit', 'Unité', 'text'), col('quantity', 'Quantité'), col('value', 'Valeur')] },
+  { key: '35', title: 'Informations sociales, environnementales et sociétales', help: 'Politique sociale, impacts environnementaux, engagements envers la collectivité.',
+    texts: [{ key: 'social', label: 'Informations sociales' }, { key: 'environment', label: 'Informations environnementales' }, { key: 'societal', label: 'Informations sociétales' }] },
+  { key: '36', title: 'Table des codes', help: 'Codes utilisés dans la liasse : activité principale, forme juridique, régime fiscal, pays…',
+    columns: [label('Rubrique'), col('code', 'Code', 'text'), col('meaning', 'Signification', 'text')], rows: ['Activité principale', 'Forme juridique', 'Régime fiscal', 'Pays du siège'] },
+  { key: '37', title: 'Détermination des impôts sur le résultat', help: 'Passage du résultat comptable au résultat fiscal et calcul de l’impôt. Le résultat comptable avant impôt est proposé.',
+    columns: [label('Libellé'), col('amount', 'Montant')],
+    rows: ['Résultat comptable avant impôt', 'Réintégrations', 'Déductions', 'Résultat fiscal', 'Impôt sur les bénéfices', 'Impôt minimum forfaitaire (IMF)', 'Impôt dû'] },
+  { key: '38', title: 'Événements postérieurs à la clôture', help: 'Événements survenus après la clôture et avant l’arrêté des comptes.',
+    texts: [{ key: 'events', label: 'Événements et leur incidence' }] },
+  { key: '39', title: 'Changements de méthodes comptables', help: 'Changements de méthodes ou d’estimations et leur incidence sur les comptes.',
+    texts: [{ key: 'changes', label: 'Changements et leur incidence' }] },
+];
+
+export interface ManualContent { texts: Record<string, string>; rows: Record<string, string | number | null>[] }
+export const emptyContent = (def: ManualNoteDef): ManualContent => ({ texts: {}, rows: (def.rows ?? []).map((l) => ({ label: l })) });
+/** Une note est remplie dès qu'un texte ou une valeur (hors libellé pré-rempli) est saisi. */
+export const isFilled = (c: ManualContent) => Object.values(c.texts).some((v) => v?.trim())
+  || c.rows.some((r) => Object.entries(r).some(([k, v]) => k !== 'label' && v !== null && v !== ''));
 
 export interface NoteLine { label: string; total: boolean; current: number; previous: number; variation: number | null; accounts?: string[] }
 export interface CompareNoteOut { key: string; title: string; kind: 'compare'; lines: NoteLine[]; empty: boolean }

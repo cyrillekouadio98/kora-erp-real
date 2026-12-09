@@ -1326,7 +1326,9 @@ table.dsf th.c { text-align: center; }
 .dsf-section > h2 { font-size: 18px; margin: 0 0 10px; }
 .dsf-note { margin-bottom: 18px; break-inside: avoid; }
 .dsf-note h3 { font-size: 15px; margin: 0 0 6px; }
-.dsf-manual ul { margin: 0; padding-left: 18px; columns: 2; }
+.dsf-manual-note { padding: 14px 16px; }
+.dsf-manual-edit { display: grid; gap: 10px; margin-top: 6px; }
+.dsf-manual-edit table.dsf td { padding: 4px; }
 .dsf-badge.bad { background: var(--crit); color: #fff; }
 .dsf-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .dsf-checks li { display: flex; gap: 10px; align-items: flex-start; }

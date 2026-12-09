@@ -5,7 +5,7 @@ import { DatabaseService, TenantTrx } from '../../db/database.service';
 import { AuditService } from '../audit/audit.service';
 import { LINES as CASH_FLOW_LINES, CashFlowService } from './cash-flow.service';
 import { Balances, balanceSheet, fixedAssetNotes, incomeStatement, Movement } from './dsf';
-import { compareNotes, MANUAL_NOTES, movementNotes, synthesis } from './liasse-notes';
+import { compareNotes, emptyContent, isFilled, MANUAL_NOTES, ManualContent, movementNotes, synthesis } from './liasse-notes';
 
 const round = (n: number) => Math.round(n * 100) / 100;
 export const DSF_FEATURE = 'dsf_help';
@@ -92,6 +92,8 @@ export class LiasseService {
     const suspense = [...fig.closing].filter(([c, v]) => v && c.startsWith('47') && !c.startsWith('476') && !c.startsWith('477') && !c.startsWith('478') && !c.startsWith('479'));
     const fmt = (n: number) => n.toLocaleString('fr-FR');
     const treasuryOk = cashFlow.current.balanced;
+    const manualNotes = await this.manualNotes(trx, year, round(ref(income.rows, 'XI') + ref(income.rows, 'RS')));
+    const unfilled = manualNotes.filter((m) => !m.filled);
     const checks = [
       { key: 'balanced', label: 'Bilan équilibré (BZ = DZ)', ok: totalAssets === totalLiabilities, detail: totalAssets === totalLiabilities ? `${fmt(totalAssets)}` : `Actif ${fmt(totalAssets)} · passif ${fmt(totalLiabilities)}` },
       { key: 'result', label: 'Résultat du bilan = résultat du compte de résultat (CJ = XI)', ok: ref(sheet.liabilities, 'CJ') === income.result, detail: `CJ ${fmt(ref(sheet.liabilities, 'CJ'))} · XI ${fmt(income.result)}` },
@@ -100,6 +102,8 @@ export class LiasseService {
       { key: 'suspense', label: "Comptes d'attente (47) soldés", ok: !suspense.length, detail: suspense.map(([c, v]) => `${c} : ${fmt(v)}`).join(' · ') },
       { key: 'mapped', label: 'Tous les comptes sont repris dans une rubrique', ok: !sheet.unmapped.length && !income.unmapped.length,
         detail: [...sheet.unmapped, ...income.unmapped].map((u) => `${u.account} (${fmt(u.balance)})`).join(' · ') },
+      { key: 'manual', label: 'Notes annexes à saisir complétées', ok: !unfilled.length, warning: true,
+        detail: unfilled.length ? `${manualNotes.length - unfilled.length} sur ${manualNotes.length} · à compléter : ${unfilled.map((m) => m.key).join(', ')} (laissez vide une note sans objet)` : `${manualNotes.length} notes complétées` },
       { key: 'closed', label: "Exercice clôturé dans Kora", ok: !!closing, warning: true, detail: closing ? `Écriture ${closing.number}` : "Le résultat est calculé ; il sera porté au 13 par la clôture de l'exercice." },
       { key: 'locked', label: 'Période verrouillée au 31/12', ok: !!co.accounting_locked_until && co.accounting_locked_until >= end, warning: true, detail: co.accounting_locked_until ? `Clôturée jusqu'au ${co.accounting_locked_until.split('-').reverse().join('/')}` : 'Aucune période verrouillée' },
     ];
@@ -113,8 +117,53 @@ export class LiasseService {
       },
       assets: sheet.assets, liabilities: sheet.liabilities, income: income.rows, fixedAssets, cashFlow, notes,
       synthesis: synthesis(sheet.assets, sheet.liabilities, income.rows), history: await this.history(trx, year),
-      manualNotes: MANUAL_NOTES.map(([key, title]) => ({ key, title })), checks,
+      manualNotes, checks,
     };
+  }
+
+  /**
+   * Notes saisies de l'exercice, avec leur définition. Une note jamais enregistrée reçoit une proposition tirée des données
+   * de Kora : immobilisations sorties (3D), effectif par catégorie (27B), résultat comptable avant impôt (37).
+   */
+  async manualNotes(trx: TenantTrx, year: number, resultBeforeTax: number) {
+    const end = `${year}-12-31`;
+    const saved = await trx.selectFrom('financial_statement_note as n').leftJoin('user_account as u', 'u.id', 'n.updated_by')
+      .select(['n.note_key', 'n.content', 'n.updated_at', 'u.full_name']).where('n.year', '=', year).execute();
+    const suggestions: Record<string, ManualContent['rows']> = {};
+    const disposed = await trx.selectFrom('fixed_asset').select(['id', 'name', 'disposed_on', 'cost', 'prior_depreciation'])
+      .where('disposed_on', '>=', `${year}-01-01`).where('disposed_on', '<=', end).orderBy('disposed_on').execute();
+    if (disposed.length) {
+      const deps = await trx.selectFrom('fixed_asset_depreciation').select(['asset_id', sql<string>`sum(amount)`.as('total')]).where('asset_id', 'in', disposed.map((a) => a.id)).groupBy('asset_id').execute();
+      suggestions['3D'] = disposed.map((a) => {
+        const dep = round(Number(a.prior_depreciation) + Number(deps.find((d) => d.asset_id === a.id)?.total ?? 0));
+        return { label: a.name, date: a.disposed_on, cost: Number(a.cost), depreciation: dep, nbv: round(Number(a.cost) - dep), price: null, gain: null };
+      });
+    }
+    const staff = await trx.selectFrom('employee').select([sql<string>`coalesce(nullif(trim(category), ''), 'Non classé')`.as('category'), sql<number>`count(*)::int`.as('n')])
+      .where('hire_date', '<=', end).where((eb) => eb.or([eb('end_date', 'is', null), eb('end_date', '>=', end)])).groupBy(sql`1`).orderBy(sql`1`).execute();
+    if (staff.length) suggestions['27B'] = staff.map((s) => ({ label: s.category, national: null, foreign: null, total: s.n, payroll: null, external: null }));
+    suggestions['37'] = MANUAL_NOTES.find((d) => d.key === '37')!.rows!.map((l, i) => ({ label: l, amount: i === 0 ? resultBeforeTax : null }));
+
+    return MANUAL_NOTES.map((def) => {
+      const s = saved.find((x) => x.note_key === def.key);
+      const content: ManualContent = s ? (s.content as ManualContent) : { ...emptyContent(def), ...(suggestions[def.key] ? { rows: suggestions[def.key] } : {}) };
+      return { ...def, content, saved: !!s, filled: isFilled(content), updatedAt: s?.updated_at ?? null, updatedBy: s?.full_name ?? null };
+    });
+  }
+
+  /** Enregistre une note saisie (texte et tableau limités aux champs de sa définition). */
+  async saveManualNote(trx: TenantTrx, t: TenantInfo, year: number, key: string, content: ManualContent) {
+    const def = MANUAL_NOTES.find((d) => d.key === key)!;
+    const texts = Object.fromEntries((def.texts ?? []).map((f) => [f.key, (content.texts?.[f.key] ?? '').trim()]).filter(([, v]) => v));
+    const rows = (def.columns ? content.rows ?? [] : []).map((r) => Object.fromEntries(def.columns!.map((c) => {
+      const v = r[c.key];
+      if (v === null || v === undefined || v === '') return [c.key, null];
+      return [c.key, c.type === 'number' ? (Number.isFinite(Number(v)) ? round(Number(v)) : null) : String(v).trim()];
+    }))).filter((r) => Object.values(r).some((v) => v !== null && v !== ''));
+    const clean = JSON.stringify({ texts, rows });
+    await trx.insertInto('financial_statement_note').values({ company_id: t.companyId, year, note_key: key, content: clean, updated_by: t.ctx.userId })
+      .onConflict((oc) => oc.columns(['company_id', 'year', 'note_key']).doUpdateSet({ content: clean, updated_by: t.ctx.userId, updated_at: new Date() })).execute();
+    await this.audit.tenant(trx, t.ctx, { action: 'accounting.liasse_note_saved', entityType: 'financial_statement_note', entityId: `${year}-${key}`, data: { year, note: key } });
   }
 
   /** Fige la liasse de l'exercice dans une nouvelle version d'archive. */

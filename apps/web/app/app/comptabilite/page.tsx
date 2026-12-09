@@ -996,6 +996,54 @@ const RATIOS: [string, string][] = [
   ['netMargin', 'Marge nette (résultat net / chiffre d’affaires)'], ['returnOnEquity', 'Rentabilité des capitaux propres'],
   ['valueAddedRate', 'Taux de valeur ajoutée (VA / CA)'], ['staffCostShare', 'Part des charges de personnel dans la VA'],
 ];
+/** Note annexe à saisir : affichage du contenu, et édition (textes et tableau) pour une liasse calculée en direct. */
+function ManualNote({ note, year, editable, onSaved }: { note: any; year: number; editable: boolean; onSaved: () => void }) {
+  const [draft, setDraft] = useState<any>(null);
+  const { busy, error, run } = useAction();
+  const content = note.content;
+  const cols: any[] = note.columns ?? [];
+  const show = (c: any, v: any) => (v === null || v === undefined || v === '' ? '' : c.type === 'number' ? money(Number(v)) : c.type === 'date' ? date(String(v)) : String(v));
+  const save = () => run(async () => {
+    await api(`/company/accounting/dsf/notes/${year}/${note.key}`, { method: 'PUT', body: { texts: draft.texts,
+      rows: draft.rows.map((r: any) => Object.fromEntries(cols.map((c) => [c.key, r[c.key] === '' || r[c.key] === undefined ? null : c.type === 'number' ? Number(String(r[c.key]).replace(/\s/g, '').replace(',', '.')) : r[c.key]]))) } });
+    setDraft(null); onSaved();
+  });
+  return (
+    <div className="card dsf-note dsf-manual-note">
+      <div className="row" style={{ alignItems: 'baseline', gap: 8 }}>
+        <h3 style={{ margin: 0 }}>Note {note.key} · {note.title}</h3>
+        {content && (note.filled ? <Pill tone="ok">{note.saved ? 'Complétée' : 'Proposée'}</Pill> : <Pill tone="warn">À compléter</Pill>)}
+        {editable && !draft && <button type="button" className="btn sm no-print" style={{ marginLeft: 'auto' }}
+          onClick={() => setDraft({ texts: { ...content.texts }, rows: content.rows.map((r: any) => ({ ...r })) })}>{note.filled || note.saved ? 'Modifier' : 'Saisir'}</button>}
+      </div>
+      {note.help && <p className="small muted" style={{ margin: '4px 0 8px' }}>{note.help}</p>}
+      {!content && <p className="small muted">Note non saisie dans cette archive.</p>}
+      {content && !draft && <>
+        {(note.texts ?? []).filter((f: any) => content.texts[f.key]).map((f: any) => <div key={f.key} style={{ marginBottom: 8 }}><b className="small">{f.label}</b><div style={{ whiteSpace: 'pre-wrap' }}>{content.texts[f.key]}</div></div>)}
+        {cols.length > 0 && content.rows.length > 0 && <div className="table-wrap"><table className="dsf"><thead><tr>{cols.map((c) => <th key={c.key} className={c.type === 'number' ? 'n' : undefined}>{c.label}</th>)}</tr></thead>
+          <tbody>{content.rows.map((r: any, i: number) => <tr key={i}>{cols.map((c) => <td key={c.key} className={c.type === 'number' ? 'n' : undefined}>{show(c, r[c.key])}</td>)}</tr>)}</tbody></table></div>}
+        {!note.filled && <p className="small muted" style={{ margin: 0 }}>Rien de saisi.</p>}
+      </>}
+      {draft && <div className="dsf-manual-edit">
+        <Alert>{error}</Alert>
+        {(note.texts ?? []).map((f: any) => <label key={f.key} className="field">{f.label}
+          <textarea className="input" rows={3} value={draft.texts[f.key] ?? ''} onChange={(e) => setDraft({ ...draft, texts: { ...draft.texts, [f.key]: e.target.value } })} /></label>)}
+        {cols.length > 0 && <div className="table-wrap"><table className="dsf"><thead><tr>{cols.map((c) => <th key={c.key}>{c.label}</th>)}<th /></tr></thead>
+          <tbody>{draft.rows.map((r: any, i: number) => <tr key={i}>{cols.map((c) => <td key={c.key}>
+            <input className="input" type={c.type === 'date' ? 'date' : 'text'} inputMode={c.type === 'number' ? 'decimal' : undefined} aria-label={c.label}
+              style={{ minWidth: c.key === 'label' ? 180 : 90, textAlign: c.type === 'number' ? 'right' : undefined }} value={r[c.key] ?? ''}
+              onChange={(e) => setDraft({ ...draft, rows: draft.rows.map((x: any, j: number) => (j === i ? { ...x, [c.key]: e.target.value } : x)) })} /></td>)}
+            <td><button type="button" className="btn sm" aria-label="Supprimer la ligne" onClick={() => setDraft({ ...draft, rows: draft.rows.filter((_: any, j: number) => j !== i) })}>✕</button></td></tr>)}</tbody></table></div>}
+        <div className="row" style={{ gap: 8, marginTop: 8 }}>
+          {cols.length > 0 && <button type="button" className="btn sm" onClick={() => setDraft({ ...draft, rows: [...draft.rows, {}] })}>Ajouter une ligne</button>}
+          <button type="button" className="btn sm" style={{ marginLeft: 'auto' }} disabled={busy} onClick={() => setDraft(null)}>Annuler</button>
+          <button type="button" className="btn sm primary" disabled={busy} onClick={save}>Enregistrer</button>
+        </div>
+      </div>}
+    </div>
+  );
+}
+
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toLocaleString('fr-FR')} %`);
 
 /**
@@ -1014,7 +1062,7 @@ function Dsf({ version }: { version: number }) {
   const { data: archives } = useLatest<any[]>('/company/accounting/dsf/archives', [version, refresh]);
   const yearArchives = (archives ?? []).filter((a) => a.year === year);
   useEffect(() => { setSource(yearArchives[0]?.id ?? 'live'); }, [year, archives?.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { data: live, error } = useLatest<any>(source === 'live' ? `/company/accounting/dsf?year=${year}` : null, [version, source]);
+  const { data: live, error } = useLatest<any>(source === 'live' ? `/company/accounting/dsf?year=${year}` : null, [version, source, refresh]);
   const { data: archived, error: archiveError } = useLatest<any>(source !== 'live' ? `/company/accounting/dsf/archives/${source}` : null, [source]);
   const d = source === 'live' ? live : archived?.data;
   const meta = source === 'live' ? null : archived;
@@ -1039,6 +1087,9 @@ function Dsf({ version }: { version: number }) {
     ...(d.notes ?? []).flatMap((x: any) => x.kind === 'movement'
       ? [[`Note ${x.key} — ${x.title}`, '', 'Début', 'Augmentations', 'Diminutions', 'Fin'], ...x.lines.map((l: any) => ['', l.label, l.opening, l.increase, l.decrease, l.closing]), []]
       : [[`Note ${x.key} — ${x.title}`, '', `${year}`, `${year - 1}`, 'Variation %'], ...x.lines.map((l: any) => ['', l.label, l.current, l.previous, l.variation]), []]),
+    ...(d.manualNotes ?? []).filter((m: any) => m.content && m.filled).flatMap((m: any) => [[`Note ${m.key} — ${m.title}`],
+      ...(m.texts ?? []).filter((f: any) => m.content.texts[f.key]).map((f: any) => ['', f.label, m.content.texts[f.key]]),
+      ...(m.columns?.length && m.content.rows.length ? [['', ...m.columns.map((c: any) => c.label)], ...m.content.rows.map((r: any) => ['', ...m.columns.map((c: any) => r[c.key] ?? '')])] : []), []]),
     ...(d.synthesis ? [['Note 34 — Fiche de synthèse', '', `${year}`, `${year - 1}`],
       ...SYNTHESIS.map(([k, l]) => ['', l, d.synthesis.current[k], d.synthesis.previous[k]]),
       ...RATIOS.map(([k, l]) => ['', `${l} (%)`, d.synthesis.current.ratios[k], d.synthesis.previous.ratios[k]]), [],
@@ -1119,9 +1170,9 @@ function Dsf({ version }: { version: number }) {
                   <td>{l.label}</td><td className="n">{n(l.current)}</td><td className="n">{n(l.previous)}</td><td className="n">{l.variation === null ? '' : pct(l.variation)}</td></tr>)}</tbody></table>}</div>
           </div>)}
           {!notes.length && <p className="muted">Aucune note avec un montant sur l’exercice.</p>}
-          <div className="card dsf-manual"><b>Notes à compléter</b>
-            <p className="small muted" style={{ margin: '4px 0 8px' }}>Ces notes demandent des informations absentes des écritures. Elles seront saisissables dans Kora à la prochaine étape ; d’ici là, complétez-les avec votre expert-comptable.</p>
-            <ul className="small">{d.manualNotes.map((m: any) => <li key={m.key}>Note {m.key} · {m.title}</li>)}</ul></div>
+          <h3 style={{ margin: '18px 0 4px' }}>Notes à saisir</h3>
+          <p className="small muted" style={{ margin: '0 0 10px' }}>Ces notes demandent des informations absentes des écritures. Certaines sont pré-remplies à partir de Kora : vérifiez-les puis enregistrez. Laissez vide une note sans objet pour votre entreprise.{meta ? '' : ' Après une modification d’un exercice clôturé, archivez une nouvelle version de la liasse.'}</p>
+          {d.manualNotes.map((m: any) => <ManualNote key={m.key} note={m} year={year} editable={!meta && can('accounting.update') && !ctx?.readOnly} onSaved={() => setRefresh((x) => x + 1)} />)}
         </>)}
         {section('synthesis', needsUpdate ? <p className="muted">Cette archive ne contient pas encore la fiche de synthèse.</p> : <>
           <div className="dsf-note"><h3>Note 34 · Fiche de synthèse des principaux indicateurs</h3>
