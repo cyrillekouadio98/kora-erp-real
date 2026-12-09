@@ -117,8 +117,11 @@ export default function SalesDocumentPage() {
         <div><Link href={listHref} className="small">← {listLabel}</Link>
           <h1>{DOC_LABEL[type]} {doc.number ?? '(brouillon)'} <Pill tone={status[1]}>{status[0]}</Pill></h1></div>
         <div className="row">
-          {doc.status === 'draft' && !doc.number && writable && can('sales.cancel') && <button className="btn danger" disabled={busy} onClick={() => {
-            if (window.confirm('Supprimer ce brouillon ?')) run(async () => { await api(`/company/sales/documents/${id}`, { method: 'DELETE' }); router.replace(listHref); });
+          {doc.status === 'draft' && writable && can('sales.cancel') && <button className="btn danger" disabled={busy} onClick={() => {
+            const text = doc.number
+              ? `Supprimer définitivement ${type === 'credit_note' ? "l'avoir" : 'la facture'} ${doc.number} ? Son numéro sera repris par ${type === 'credit_note' ? 'le prochain avoir émis' : 'la prochaine facture émise'}, pour garder une numérotation sans trou. Ses relances notées et ses liens de partage seront aussi supprimés.`
+              : 'Supprimer ce brouillon ?';
+            if (window.confirm(text)) run(async () => { await api(`/company/sales/documents/${id}`, { method: 'DELETE' }); router.replace(listHref); });
           }}>Supprimer</button>}
           {doc.status === 'draft' && writable && can('sales.validate') && <button className="btn primary" disabled={busy || dirty}
             title={dirty ? 'Enregistrez d\u2019abord le brouillon' : undefined} onClick={() => act('validate', doc.number ? `Émettre de nouveau la facture ${doc.number} ? Elle garde son numéro et ne pourra plus être modifiée.` : validateText)}>{validateLabel}</button>}

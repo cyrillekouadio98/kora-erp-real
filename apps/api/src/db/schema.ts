@@ -78,6 +78,8 @@ export interface AuditLogTable {
   action: string; entity_type: string | null; entity_id: string | null; data: JsonDefault; ip: string | null; created_at: Generated<Date>;
 }
 export interface NumberingSequenceTable { company_id: string; doc_type: string; year: number; prefix: string; next_value: Generated<string>; }
+/** Numéros de pièces supprimées après numérotation, repris par la prochaine pièce émise la même année. */
+export interface NumberingFreedTable { company_id: string; doc_type: string; year: number; value: ColumnType<string, number, number>; number: string; freed_by: string | null; freed_at: Generated<Date>; }
 export interface OutboxEventTable { company_id: string; id: Generated<string>; type: string; payload: Json; dedupe_key: string; created_at: Generated<Date>; processed_at: TsNullable; }
 
 type NumCol = ColumnType<string, number | string, number | string>;
@@ -525,7 +527,7 @@ export interface DB {
   invitation: InvitationTable; company_setup: CompanySetupTable; plan: PlanTable; plan_version: PlanVersionTable; subscription: SubscriptionTable;
   subscription_event: SubscriptionEventTable; platform_invoice: PlatformInvoiceTable; platform_payment: PlatformPaymentTable;
   payment_webhook_event: PaymentWebhookEventTable; notification: NotificationTable; support_access_grant: SupportAccessGrantTable;
-  audit_log: AuditLogTable; numbering_sequence: NumberingSequenceTable; outbox_event: OutboxEventTable; contact: ContactTable;
+  audit_log: AuditLogTable; numbering_sequence: NumberingSequenceTable; numbering_freed: NumberingFreedTable; outbox_event: OutboxEventTable; contact: ContactTable;
   pos_config: PosConfigTable; pos_session: PosSessionTable; payment_method: PaymentMethodTable; pos_config_payment_method: PosConfigPaymentMethodTable; pos_order: PosOrderTable; pos_order_line: PosOrderLineTable; pos_payment: PosPaymentTable; pos_cash_move: PosCashMoveTable; pos_pin: PosPinTable; product_category: ProductCategoryTable; product_photo: ProductPhotoTable; company_formation: CompanyFormationTable; company_formation_step: CompanyFormationStepTable;
   product: ProductTable; sales_document: SalesDocumentTable; sales_document_line: SalesDocumentLineTable; sales_payment: SalesPaymentTable; sales_reminder: SalesReminderTable;
   purchase_document: PurchaseDocumentTable; purchase_document_line: PurchaseDocumentLineTable; purchase_payment: PurchasePaymentTable;

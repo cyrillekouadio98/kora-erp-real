@@ -4,7 +4,7 @@ import { config } from '../../config';
 import { randomToken, safeEqual, sha256 } from '../../common/crypto';
 import { badRequest, conflict, notFound } from '../../common/errors';
 import { isUuid } from '../../common/ids';
-import { nextNumber } from '../../common/numbering';
+import { releaseNumber, takeNumber } from '../../common/numbering';
 import type { TenantInfo } from '../../common/request-context';
 import { DatabaseService, setTenantContext, TenantTrx } from '../../db/database.service';
 import { assertSalesperson, COMMISSIONS } from './commissions.service';
@@ -349,8 +349,18 @@ export class SalesService {
     return this.db.tenant(t.ctx, async (trx) => {
       const d = await this.doc(trx, id, true);
       if (d.status !== 'draft') throw conflict('Seul un brouillon peut être supprimé. Une facture émise se corrige par un avoir.', 'document_locked');
-      if (d.number) throw conflict(`${LABEL[d.type]} ${d.number} a déjà reçu son numéro : elle ne se supprime plus, pour garder une numérotation continue. Émettez-la puis annulez-la par un avoir.`, 'document_numbered');
+      // Pièce remise en brouillon après émission : elle libère son numéro (repris par la prochaine pièce émise).
+      let released: 'rewound' | 'kept' | null = null;
+      if (d.number) {
+        const paid = await trx.selectFrom('sales_payment').select('id').where('document_id', '=', id).executeTakeFirst();
+        if (paid) throw conflict(`${LABEL[d.type]} ${d.number} a déjà reçu un encaissement : elle ne peut pas être supprimée. Corrigez-la par un avoir.`, 'document_paid');
+        const credit = await trx.selectFrom('sales_document').select('number').where('source_invoice_id', '=', id).executeTakeFirst();
+        if (credit) throw conflict(`Un avoir${credit.number ? ` (${credit.number})` : ''} est rattaché à la facture ${d.number} : supprimez-le d'abord.`, 'credit_note_pending');
+        await trx.deleteFrom('sales_reminder').where('document_id', '=', id).execute();
+        await trx.deleteFrom('document_share').where('document_id', '=', id).execute();
+      }
       await trx.deleteFrom('sales_document').where('id', '=', id).execute();
+      if (d.number) released = await releaseNumber(trx, t.companyId, d.type, d.number, t.ctx.userId);
       // Le document d'origine redevient transformable : la commande redevient à facturer, le devis à commander.
       if (d.type === 'invoice' && d.source_order_id) {
         await trx.updateTable('sales_document').set({ status: 'confirmed' }).where('id', '=', d.source_order_id).where('status', '=', 'invoiced').execute();
@@ -358,8 +368,8 @@ export class SalesService {
       } else if (d.source_quote_id && (d.type === 'invoice' || d.type === 'order')) {
         await trx.updateTable('sales_document').set({ status: 'accepted' }).where('id', '=', d.source_quote_id).where('status', 'in', ['invoiced', 'ordered']).execute();
       }
-      await this.audit.tenant(trx, t.ctx, { action: `${d.type}.deleted`, entityType: 'sales_document', entityId: id, data: { totalTtc: Number(d.total_ttc) } });
-      return { ok: true };
+      await this.audit.tenant(trx, t.ctx, { action: `${d.type}.deleted`, entityType: 'sales_document', entityId: id, data: { totalTtc: Number(d.total_ttc), ...(d.number ? { number: d.number, released } : {}) } });
+      return { ok: true, number: d.number ?? null, released };
     });
   }
 
@@ -376,7 +386,7 @@ export class SalesService {
       if (d.type === 'credit_note') await this.applyCreditNote(trx, d);
       // Une facture remise en brouillon reprend son numéro et sa date.
       const issue = d.number ? d.issue_date : today();
-      const number = d.number ?? await nextNumber(trx, t.companyId, d.type, PREFIX[d.type], Number(issue.slice(0, 4)));
+      const number = d.number ?? await takeNumber(trx, t.companyId, d.type, PREFIX[d.type], Number(issue.slice(0, 4)));
       const customer = { code: c.code, name: c.name, taxId: c.tax_id, rccm: c.rccm, address: c.address, city: c.city, email: c.email, phone: c.phone };
       const dates = d.type === 'invoice' ? { due_date: d.due_date && d.due_date >= issue ? d.due_date : addDays(issue, c.payment_terms_days) }
         : d.type === 'quote' ? { valid_until: d.valid_until && d.valid_until >= issue ? d.valid_until : addDays(issue, QUOTE_VALIDITY_DAYS) } : {};

@@ -38,7 +38,6 @@ describe('Remise en brouillon après validation : factures clients, factures fou
 
     // Corrigée puis réémise : même numéro, nouvelle écriture
     expect((await owner.agent.patch(`/company/sales/documents/${id}`).send({ lines: [line(3)] })).status).toBe(200);
-    expect((await owner.agent.delete(`/company/sales/documents/${id}`)).body.error.code).toBe('document_numbered');
     const again = (await owner.agent.post(`/company/sales/documents/${id}/validate`)).body;
     expect(again).toMatchObject({ status: 'issued', number: issued.number, issueDate: issued.issueDate, totalTtc: 21_240 });
     expect(await stock()).toMatchObject({ stock_qty: 7 });
@@ -50,6 +49,46 @@ describe('Remise en brouillon après validation : factures clients, factures fou
     const quote = (await owner.agent.post('/company/sales/documents').send({ type: 'quote', contactId: customer, lines: [line(1)] })).body.id;
     await owner.agent.post(`/company/sales/documents/${quote}/validate`);
     expect((await owner.agent.post(`/company/sales/documents/${quote}/reset-to-draft`)).body.error.code).toBe('invalid_state');
+  });
+
+  it('supprime une facture remise en brouillon : son numéro est repris, sans trou dans la numérotation', async () => {
+    const service = { description: 'Prestation de conseil', quantity: 1, unitPrice: 10_000, vatRate: 18 };
+    const issue = async () => {
+      const id = (await owner.agent.post('/company/sales/documents').send({ type: 'invoice', contactId: customer, lines: [service] })).body.id;
+      return { id, number: (await owner.agent.post(`/company/sales/documents/${id}/validate`)).body.number as string };
+    };
+    const rank = (n: string) => Number(n.split('-').pop());
+    const [a, b, c] = [await issue(), await issue(), await issue()];
+    expect(rank(c.number) - rank(a.number)).toBe(2);
+
+    // Une facture du milieu : supprimée, son numéro est mis de côté puis repris par la prochaine émise
+    await owner.agent.post(`/company/sales/documents/${b.id}/reset-to-draft`);
+    await owner.agent.post(`/company/sales/documents/${b.id}/reminders`).send({ channel: 'phone', note: 'Relancé' });
+    const del = await owner.agent.delete(`/company/sales/documents/${b.id}`);
+    expect(del.body).toMatchObject({ ok: true, number: b.number, released: 'kept' });
+    expect((await owner.agent.get(`/company/sales/documents/${b.id}`)).status).toBe(404);
+    expect((await owner.agent.get('/company/accounting/status')).body.pending).toBe(0);
+    const d = await issue();
+    expect(d.number).toBe(b.number);
+
+    // La dernière facture : supprimée, la numérotation recule d'un cran
+    const e = await issue();
+    await owner.agent.post(`/company/sales/documents/${e.id}/reset-to-draft`);
+    expect((await owner.agent.delete(`/company/sales/documents/${e.id}`)).body.released).toBe('rewound');
+    expect((await issue()).number).toBe(e.number);
+
+    // Numéro libéré au milieu puis dernière supprimée : la séquence recule jusqu'au trou
+    const [f, g] = [await issue(), await issue()];
+    for (const x of [f, g]) await owner.agent.post(`/company/sales/documents/${x.id}/reset-to-draft`);
+    expect((await owner.agent.delete(`/company/sales/documents/${f.id}`)).body.released).toBe('kept');
+    expect((await owner.agent.delete(`/company/sales/documents/${g.id}`)).body.released).toBe('rewound');
+    expect((await issue()).number).toBe(f.number);
+    expect((await issue()).number).toBe(g.number);
+
+    // Encaissée, la facture ne peut plus être supprimée (ni remise en brouillon)
+    const h = await issue();
+    await owner.agent.post(`/company/sales/documents/${h.id}/payments`).send({ amount: 1000, method: 'cash' });
+    expect((await owner.agent.delete(`/company/sales/documents/${h.id}`)).body.error.code).toBe('document_locked');
   });
 
   it('remet une facture fournisseur en brouillon, sauf si la marchandise est déjà sortie', async () => {
