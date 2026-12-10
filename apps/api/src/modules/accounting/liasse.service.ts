@@ -168,7 +168,10 @@ export class LiasseService {
     const staff = await trx.selectFrom('employee').select([sql<string>`coalesce(nullif(trim(category), ''), 'Non classé')`.as('category'), sql<number>`count(*)::int`.as('n')])
       .where('hire_date', '<=', end).where((eb) => eb.or([eb('end_date', 'is', null), eb('end_date', '>=', end)])).groupBy(sql`1`).orderBy(sql`1`).execute();
     if (staff.length) suggestions['27B'] = staff.map((s) => ({ label: s.category, national: null, foreign: null, total: s.n, payroll: null, external: null }));
-    suggestions['37'] = MANUAL_NOTES.find((d) => d.key === '37')!.rows!.map((l, i) => ({ label: l, amount: i === 0 ? resultBeforeTax : null }));
+    const tax = await trx.selectFrom('income_tax_computation').select('data').where('year', '=', year).where('cancelled_at', 'is', null).executeTakeFirst();
+    const td = tax?.data as Record<string, number> | undefined;
+    const taxRows = td ? [td.resultBeforeTax, td.addBacks, td.deductions + td.deficitsUsed, td.fiscalResult, td.incomeTax, td.imf, td.taxDue] : null;
+    suggestions['37'] = MANUAL_NOTES.find((d) => d.key === '37')!.rows!.map((l, i) => ({ label: l, amount: taxRows ? taxRows[i] ?? null : i === 0 ? resultBeforeTax : null }));
 
     return MANUAL_NOTES.map((def) => {
       const s = saved.find((x) => x.note_key === def.key);

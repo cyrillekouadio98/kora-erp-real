@@ -10,6 +10,7 @@ import { FixedAssets } from '@/components/fixed-assets';
 import { Lettering } from '@/components/lettering';
 import { YearEnd } from '@/components/year-end';
 import { Appropriation } from '@/components/appropriation';
+import { IncomeTax } from '@/components/income-tax';
 import { Clip, EntryAttachments } from '@/components/entry-attachments';
 import { SageExportButton } from '@/components/sage-export';
 import { Budgets } from '@/components/budgets';
@@ -939,6 +940,7 @@ function Closing({ version, changed }: { version: number; changed: () => void })
         </div>
       )}
     </div>
+    {c && !c.closed && c.year < Number(today().slice(0, 4)) && ctx?.features?.includes('income_tax') && <IncomeTax key={c.year} year={c.year} canEdit={can('accounting.close') && !ctx?.readOnly} changed={changed} />}
     {c?.closed && ctx?.features?.includes('result_appropriation') && <Appropriation key={c.year} year={c.year} canEdit={can('accounting.close') && !ctx?.readOnly} changed={changed} />}
     </div>
   );

@@ -191,6 +191,10 @@ export class FinancialService {
     if (round(stockValue - sumPrefix('31')) !== 0) {
       warnings.push(`Le compte de stock 31 (${sumPrefix('31').toLocaleString('fr-FR')} FCFA) ne correspond pas à la valeur du stock au 31/12 (${stockValue.toLocaleString('fr-FR')} FCFA) : comptabilisez la variation de stock à cette date.`);
     }
+    if (await trx.selectFrom('company_feature').select('feature').where('feature', '=', 'income_tax').executeTakeFirst()
+      && !(await trx.selectFrom('income_tax_computation').select('id').where('year', '=', year).where('cancelled_at', 'is', null).executeTakeFirst())) {
+      warnings.push(`L'impôt sur le résultat ${year} (IS ou IMF) n'est pas comptabilisé : calculez-le depuis Comptabilité > Clôture d'exercice.`);
+    }
     const mgmt = await this.balances(trx, end, start);
     const result = round(-[...mgmt.entries()].filter(([c]) => isManagement(c)).reduce((s, [, v]) => s + v, 0));
     return { year, start, end, closed: closed ? { result: Number(closed.result), closedAt: closed.closed_at, warnings: closed.warnings } : null, blocking, warnings, result };

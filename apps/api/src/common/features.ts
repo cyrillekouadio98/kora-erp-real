@@ -180,6 +180,10 @@ export const FEATURES: FeatureDef[] = [
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT fleet_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
   {
+    key: 'income_tax', version: '1.8', label: "Calcul de l'impôt sur le résultat",
+    description: "Avant la clôture : passage du résultat comptable au résultat fiscal (réintégrations, déductions, déficits antérieurs), impôt sur les bénéfices (IS / BIC), impôt minimum forfaitaire (IMF sur le chiffre d'affaires TTC, avec minimum et maximum), impôt dû égal au plus élevé des deux, acomptes déjà versés ; écriture au 31/12 (891 ou 895 par 441) passée automatiquement et annulable, note 37 de la liasse pré-remplie. Taux modifiables.",
+  },
+  {
     key: 'result_appropriation', version: '1.8', label: 'Affectation du résultat',
     description: "Après l'assemblée qui approuve les comptes d'un exercice clôturé : répartition du bénéfice (apurement du report à nouveau débiteur, réserve légale calculée selon l'OHADA, réserves statutaires et libres, report à nouveau, dividendes avec la retenue IRVM, ou compte de l'exploitant) ou imputation de la perte, écriture d'OD passée automatiquement, annulable par contre-passation ; reprise dans la note 31 de la liasse.",
   },
