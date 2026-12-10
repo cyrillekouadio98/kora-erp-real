@@ -66,7 +66,11 @@ export class LiasseService {
       const staff = await trx.selectFrom('employee').select(sql<number>`count(*)::int`.as('n')).where('hire_date', '<=', `${y}-12-31`)
         .where((eb) => eb.or([eb('end_date', 'is', null), eb('end_date', '>=', `${y}-12-31`)])).executeTakeFirst();
       const result = round(Number(r.result ?? 0)), tax = round(Number(r.tax ?? 0));
-      out.push({ year: y, capital: round(Number(capital?.v ?? 0)), revenue: round(Number(r.revenue ?? 0)), resultBeforeTax: round(result + tax), tax, netResult: result,
+      const appr = await trx.selectFrom('result_appropriation').select(['data', 'decided_on']).where('year', '=', y).where('cancelled_at', 'is', null).executeTakeFirst();
+      const ad = (appr?.data ?? null) as Record<string, number> | null;
+      const appropriation = ad ? { decidedOn: appr!.decided_on, dividends: ad.dividends ?? 0, reserves: round((ad.legalReserve ?? 0) + (ad.statutoryReserves ?? 0) + (ad.otherReserves ?? 0)),
+        retainedEarnings: round((ad.retainedEarnings ?? 0) - (ad.toDeficit ?? 0)), owner: ad.owner ?? 0 } : null;
+      out.push({ appropriation, year: y, capital: round(Number(capital?.v ?? 0)), revenue: round(Number(r.revenue ?? 0)), resultBeforeTax: round(result + tax), tax, netResult: result,
         staffCosts: round(Number(r.staffCosts ?? 0)), staff: staff?.n ?? 0 });
     }
     return out;

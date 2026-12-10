@@ -244,7 +244,7 @@ export interface CompanyFormationStepTable {
 
 export interface LedgerAccountTable { company_id: string; code: string; name: string; is_system: Generated<boolean>; archived_at: TsNullable; created_at: Generated<Date>; }
 export interface JournalTable { company_id: string; code: string; name: string; }
-export type EntrySource = 'manual' | 'sales_document' | 'purchase_document' | 'treasury_movement' | 'treasury_opening' | 'stock_opening' | 'stock_variation' | 'payroll_run' | 'year_closing' | 'formation' | 'fixed_asset' | 'pos_session' | 'reversal' | 'year_end_adjustment' | 'year_end_reversal' | 'tax_return' | 'fx_revaluation' | 'retention_release';
+export type EntrySource = 'manual' | 'sales_document' | 'purchase_document' | 'treasury_movement' | 'treasury_opening' | 'stock_opening' | 'stock_variation' | 'payroll_run' | 'year_closing' | 'formation' | 'fixed_asset' | 'pos_session' | 'reversal' | 'year_end_adjustment' | 'year_end_reversal' | 'tax_return' | 'fx_revaluation' | 'retention_release' | 'result_appropriation';
 export interface JournalEntryTable {
   company_id: string; site_id: string | null; id: Generated<string>; journal_code: string; number: string | null; date: string; label: string; reference: string | null;
   status: Generated<'draft' | 'posted'>; source_type: EntrySource; source_id: string | null; reversal_of: string | null; reversed_by: string | null;
@@ -343,6 +343,11 @@ export interface DocumentShareTable {
   created_by: string | null; created_at: Generated<Date>;
 }
 
+/** Affectation du résultat d'un exercice clôturé, décidée en assemblée ; une seule active par exercice. */
+export interface ResultAppropriationTable {
+  company_id: string; id: Generated<string>; year: number; decided_on: string; result: Num; data: Json; entry_id: string | null;
+  created_by: string | null; created_at: Generated<Date>; cancelled_at: TsNullable; cancelled_by: string | null;
+}
 /** Note annexe saisie de la liasse fiscale (textes et tableau), par exercice. */
 export interface FinancialStatementNoteTable { company_id: string; year: number; note_key: string; content: Json; updated_by: string | null; updated_at: Generated<Date>; }
 /** Liasse fiscale figée à la clôture (ou régénérée à la demande), par exercice et version. */
@@ -544,7 +549,7 @@ export interface DB {
   fleet_vehicle: FleetVehicleTable; rental_property: RentalPropertyTable; rental_unit: RentalUnitTable; rental_lease: RentalLeaseTable; fleet_document: FleetDocumentTable; fleet_cost: FleetCostTable; fleet_odometer: FleetOdometerTable;
   commission_plan: CommissionPlanTable; commission_rate: CommissionRateTable; commission_statement: CommissionStatementTable;
   employee: EmployeeTable; employee_photo: EmployeePhotoTable; contact_logo: ContactLogoTable; company_logo: CompanyLogoTable; site: SiteTable; appointment: AppointmentTable; appointment_attendee: AppointmentAttendeeTable; evaluation_campaign: EvaluationCampaignTable; evaluation: EvaluationTable; payroll_settings: PayrollSettingsTable; payroll_run: PayrollRunTable; payslip: PayslipTable;
-  email_message: EmailMessageTable; platform_mail_settings: PlatformMailSettingsTable; company_feature: CompanyFeatureTable; company_module: CompanyModuleTable; stock_lot: StockLotTable; product_unit: ProductUnitTable; price_list: PriceListTable; price_list_item: PriceListItemTable; bank_statement_line: BankStatementLineTable; fixed_asset: FixedAssetTable; fixed_asset_depreciation: FixedAssetDepreciationTable; opportunity: OpportunityTable; opportunity_activity: OpportunityActivityTable; dunning_settings: DunningSettingsTable; expense_claim: ExpenseClaimTable; expense_receipt: ExpenseReceiptTable; stock_movement_lot: StockMovementLotTable; password_reset: PasswordResetTable; document_share: DocumentShareTable; fiscal_year_closing: FiscalYearClosingTable; financial_statement_archive: FinancialStatementArchiveTable; financial_statement_note: FinancialStatementNoteTable; leave_request: LeaveRequestTable;
+  email_message: EmailMessageTable; platform_mail_settings: PlatformMailSettingsTable; company_feature: CompanyFeatureTable; company_module: CompanyModuleTable; stock_lot: StockLotTable; product_unit: ProductUnitTable; price_list: PriceListTable; price_list_item: PriceListItemTable; bank_statement_line: BankStatementLineTable; fixed_asset: FixedAssetTable; fixed_asset_depreciation: FixedAssetDepreciationTable; opportunity: OpportunityTable; opportunity_activity: OpportunityActivityTable; dunning_settings: DunningSettingsTable; expense_claim: ExpenseClaimTable; expense_receipt: ExpenseReceiptTable; stock_movement_lot: StockMovementLotTable; password_reset: PasswordResetTable; document_share: DocumentShareTable; fiscal_year_closing: FiscalYearClosingTable; financial_statement_archive: FinancialStatementArchiveTable; financial_statement_note: FinancialStatementNoteTable; result_appropriation: ResultAppropriationTable; leave_request: LeaveRequestTable;
   task: TaskTable; task_item: TaskItemTable; task_comment: TaskCommentTable; lettering: LetteringTable; lettering_line: LetteringLineTable; analytic_axis: AnalyticAxisTable; analytic_section: AnalyticSectionTable; analytic_allocation: AnalyticAllocationTable; analytic_rule: AnalyticRuleTable; budget: BudgetTable; tax_return: TaxReturnTable; exchange_rate: ExchangeRateTable; fx_revaluation: FxRevaluationTable; budget_line: BudgetLineTable; year_end_adjustment: YearEndAdjustmentTable; journal_attachment: JournalAttachmentTable; purchase_attachment: PurchaseAttachmentTable; purchase_approval_level: PurchaseApprovalLevelTable; purchase_approval: PurchaseApprovalTable;
   conversation: ConversationTable; conversation_message: ConversationMessageTable; conversation_member: ConversationMemberTable; announcement: AnnouncementTable; announcement_recipient: AnnouncementRecipientTable; message_attachment: MessageAttachmentTable;
 }

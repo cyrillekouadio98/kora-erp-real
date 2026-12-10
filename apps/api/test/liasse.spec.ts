@@ -48,7 +48,7 @@ describe('Liasse fiscale : notes annexes, flux, synthèse et archivage à la cl�
     expect(d.cashFlow.current.values).toMatchObject({ FA: 250_000, FD: -500_000, FE: 250_000, FG: -600_000 });
     expect(d.synthesis.current).toMatchObject({ revenue: 500_000, netResult: 150_000, caf: 250_000, equity: 1_150_000, workingCapital: 650_000, workingCapitalNeed: 250_000, netCash: 400_000 });
     expect(d.synthesis.current.ratios.netMargin).toBe(30);
-    expect(d.history).toEqual([{ year, capital: 1_000_000, revenue: 500_000, resultBeforeTax: 150_000, tax: 0, netResult: 150_000, staffCosts: 50_000, staff: 0 }]);
+    expect(d.history).toEqual([{ appropriation: null, year, capital: 1_000_000, revenue: 500_000, resultBeforeTax: 150_000, tax: 0, netResult: 150_000, staffCosts: 50_000, staff: 0 }]);
     expect(d.checks.find((c: any) => c.key === 'cashflow').ok).toBe(true);
   });
 

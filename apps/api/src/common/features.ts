@@ -180,6 +180,10 @@ export const FEATURES: FeatureDef[] = [
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT fleet_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
   {
+    key: 'result_appropriation', version: '1.8', label: 'Affectation du résultat',
+    description: "Après l'assemblée qui approuve les comptes d'un exercice clôturé : répartition du bénéfice (apurement du report à nouveau débiteur, réserve légale calculée selon l'OHADA, réserves statutaires et libres, report à nouveau, dividendes avec la retenue IRVM, ou compte de l'exploitant) ou imputation de la perte, écriture d'OD passée automatiquement, annulable par contre-passation ; reprise dans la note 31 de la liasse.",
+  },
+  {
     key: 'rentals', version: '1.6', label: 'Gestion locative',
     description: "Location des biens de l'entreprise : immeubles et lots (appartements, magasins, bureaux…), baux avec loyer, charges, TVA et caution ; appels de loyer mensuels ou trimestriels préparés en factures puis émis, quittances une fois payés, loyers impayés, taux d'occupation, encaissement et restitution des cautions (compte 165).",
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT rentals_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,

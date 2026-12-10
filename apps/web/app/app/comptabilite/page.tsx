@@ -9,6 +9,7 @@ import { Formation } from '@/components/formation';
 import { FixedAssets } from '@/components/fixed-assets';
 import { Lettering } from '@/components/lettering';
 import { YearEnd } from '@/components/year-end';
+import { Appropriation } from '@/components/appropriation';
 import { Clip, EntryAttachments } from '@/components/entry-attachments';
 import { SageExportButton } from '@/components/sage-export';
 import { Budgets } from '@/components/budgets';
@@ -918,7 +919,7 @@ function Closing({ version, changed }: { version: number; changed: () => void })
           <header><h2>Exercice {c.year}</h2><span className="small muted">du 01/01/{c.year} au 31/12/{c.year}</span></header>
           {c.closed ? <>
             <Alert kind="ok">Exercice clôturé le {date(c.closed.closedAt)} — {c.closed.result >= 0 ? 'bénéfice' : 'perte'} de <b>{money(Math.abs(c.closed.result))}</b>, porté au compte {c.closed.result >= 0 ? '131000' : '139000'}.</Alert>
-            <p className="small muted" style={{ margin: 0 }}>Après l'assemblée qui approuve les comptes, passez l'affectation du résultat par une écriture d'OD (ex. 131000 vers 111000 réserve légale, 121000 report à nouveau ou 465000 dividendes).</p>
+            {!ctx?.features?.includes('result_appropriation') && <p className="small muted" style={{ margin: 0 }}>Après l'assemblée qui approuve les comptes, passez l'affectation du résultat par une écriture d'OD (ex. 131000 vers 111000 réserve légale, 121000 report à nouveau ou 465000 dividendes).</p>}
           </> : <>
             <div className="kpis"><div className="card kpi"><div className="l">Résultat provisoire</div><div className="v" style={{ color: c.result < 0 ? 'var(--crit)' : 'var(--ok)' }}>{money(c.result)}</div></div></div>
             {c.blocking.length > 0 && <Alert>{c.blocking.map((b: string) => <div key={b}>✕ {b}</div>)}</Alert>}
@@ -938,6 +939,7 @@ function Closing({ version, changed }: { version: number; changed: () => void })
         </div>
       )}
     </div>
+    {c?.closed && ctx?.features?.includes('result_appropriation') && <Appropriation key={c.year} year={c.year} canEdit={can('accounting.close') && !ctx?.readOnly} changed={changed} />}
     </div>
   );
 }
@@ -1112,8 +1114,8 @@ function Dsf({ version }: { version: number }) {
     ...(d.synthesis ? [['Note 34 — Fiche de synthèse', '', `${year}`, `${year - 1}`],
       ...SYNTHESIS.map(([k, l]) => ['', l, d.synthesis.current[k], d.synthesis.previous[k]]),
       ...RATIOS.map(([k, l]) => ['', `${l} (%)`, d.synthesis.current.ratios[k], d.synthesis.previous.ratios[k]]), [],
-      ['Note 31 — Cinq derniers exercices', 'Exercice', 'Capital', 'Chiffre d’affaires', 'Résultat avant impôt', 'Impôt sur le résultat', 'Résultat net', 'Charges de personnel', 'Effectif'],
-      ...d.history.map((h: any) => ['', h.year, h.capital, h.revenue, h.resultBeforeTax, h.tax, h.netResult, h.staffCosts, h.staff])] : []),
+      ['Note 31 — Cinq derniers exercices', 'Exercice', 'Capital', 'Chiffre d’affaires', 'Résultat avant impôt', 'Impôt sur le résultat', 'Résultat net', 'Dividendes distribués', 'Charges de personnel', 'Effectif'],
+      ...d.history.map((h: any) => ['', h.year, h.capital, h.revenue, h.resultBeforeTax, h.tax, h.netResult, h.appropriation?.dividends ?? '', h.staffCosts, h.staff])] : []),
   ]);
 
   const tools = <>
@@ -1235,9 +1237,9 @@ function Dsf({ version }: { version: number }) {
               <tbody>{SYNTHESIS.map(([k, l]) => <tr key={k}><td>{l}</td><td className="n">{money(d.synthesis.current[k])}</td><td className="n">{money(d.synthesis.previous[k])}</td></tr>)}
                 {RATIOS.map(([k, l]) => <tr key={k}><td>{l}</td><td className="n">{pct(d.synthesis.current.ratios[k])}</td><td className="n">{pct(d.synthesis.previous.ratios[k])}</td></tr>)}</tbody></table></div></div>
           <div className="dsf-note"><h3>Note 31 · Résultats et autres éléments des cinq derniers exercices</h3>
-            <div className="table-wrap"><table className="dsf"><thead><tr><th>Exercice</th><th className="n">Capital</th><th className="n">Chiffre d’affaires</th><th className="n">Résultat avant impôt</th><th className="n">Impôt sur le résultat</th><th className="n">Résultat net</th><th className="n">Charges de personnel</th><th className="n">Effectif</th></tr></thead>
-              <tbody>{d.history.map((h: any) => <tr key={h.year}><td>{h.year}</td><td className="n">{money(h.capital)}</td><td className="n">{money(h.revenue)}</td><td className="n">{money(h.resultBeforeTax)}</td><td className="n">{money(h.tax)}</td><td className="n">{money(h.netResult)}</td><td className="n">{money(h.staffCosts)}</td><td className="n">{h.staff}</td></tr>)}
-                {!d.history.length && <tr><td colSpan={8} className="muted" style={{ textAlign: 'center' }}>Aucun exercice avec une activité.</td></tr>}</tbody></table></div>
+            <div className="table-wrap"><table className="dsf"><thead><tr><th>Exercice</th><th className="n">Capital</th><th className="n">Chiffre d’affaires</th><th className="n">Résultat avant impôt</th><th className="n">Impôt sur le résultat</th><th className="n">Résultat net</th><th className="n">Dividendes distribués</th><th className="n">Charges de personnel</th><th className="n">Effectif</th></tr></thead>
+              <tbody>{d.history.map((h: any) => <tr key={h.year}><td>{h.year}</td><td className="n">{money(h.capital)}</td><td className="n">{money(h.revenue)}</td><td className="n">{money(h.resultBeforeTax)}</td><td className="n">{money(h.tax)}</td><td className="n">{money(h.netResult)}</td><td className="n">{h.appropriation ? money(h.appropriation.dividends) : '—'}</td><td className="n">{money(h.staffCosts)}</td><td className="n">{h.staff}</td></tr>)}
+                {!d.history.length && <tr><td colSpan={9} className="muted" style={{ textAlign: 'center' }}>Aucun exercice avec une activité.</td></tr>}</tbody></table></div>
             <p className="small muted">La répartition du résultat (dividendes, réserves) se décide en assemblée : elle reste à compléter.</p></div>
         </>)}
         {section('checks', <div className="card"><ul className="dsf-checks">
