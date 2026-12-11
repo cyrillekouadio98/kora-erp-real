@@ -180,6 +180,11 @@ export const FEATURES: FeatureDef[] = [
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT fleet_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
   {
+    key: 'pos_tabs', version: '1.8', label: 'Additions ouvertes',
+    description: "Au point de vente, une table ou un client garde son addition ouverte : on y ajoute des articles au fil du service depuis n'importe quelle caisse du site, puis on l'encaisse en une seule vente. Liste des additions en cours avec leur montant ; annulation d'une addition avec son motif.",
+    inUse: async (trx, companyId) => !!(await trx.selectFrom('pos_tab').select('id').where('company_id', '=', companyId).where('status', '=', 'open').limit(1).executeTakeFirst()),
+  },
+  {
     key: 'income_tax', version: '1.8', label: "Calcul de l'impôt sur le résultat",
     description: "Avant la clôture : passage du résultat comptable au résultat fiscal (réintégrations, déductions, déficits antérieurs), impôt sur les bénéfices (IS / BIC), impôt minimum forfaitaire (IMF sur le chiffre d'affaires TTC, avec minimum et maximum), impôt dû égal au plus élevé des deux, acomptes déjà versés ; écriture au 31/12 (891 ou 895 par 441) passée automatiquement et annulable, note 37 de la liasse pré-remplie. Taux modifiables.",
   },

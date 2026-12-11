@@ -41,7 +41,11 @@ export default function PosScreen() {
   const [approval, setApproval] = useState<{ managers: any[]; userId: string; pin: string } | null>(null);
   const [ticket, setTicket] = useState<any>(null);
   const [share, setShare] = useState<{ url?: string; email: string; phone: string; sent?: boolean }>({ email: '', phone: '' });
-  const [modal, setModal] = useState<null | 'count' | 'move' | 'report' | 'scan' | 'queue'>(null);
+  const [modal, setModal] = useState<null | 'count' | 'move' | 'report' | 'scan' | 'queue' | 'tabs'>(null);
+  // Additions ouvertes : celle reprise dans le panier, la liste du site, le nom d'une nouvelle addition.
+  const [tab, setTab] = useState<{ id: string; name: string; updatedAt: string } | null>(null);
+  const [tabs, setTabs] = useState<any[]>([]);
+  const [tabName, setTabName] = useState('');
   const [pendingProducts, setPendingProducts] = useState<QueuedProduct[]>([]);
   const [unknown, setUnknown] = useState<string | null>(null);
   const [creating, setCreating] = useState<{ barcode?: string; toCart: boolean } | null>(null);
@@ -123,6 +127,34 @@ export default function PosScreen() {
     setPad((x) => ({ ...x, buf: '' }));
     setQ(''); focus();
   };
+  const tabsOn = !!ctx?.features?.includes('pos_tabs');
+  const tabLines = () => cart.map((l) => ({ productId: l.productId, quantity: l.quantity, ...(l.unitPrice !== l.listPrice ? { unitPrice: l.unitPrice } : {}), ...(l.discountPct ? { discountPct: l.discountPct } : {}), ...(l.discountAmount ? { discountAmount: l.discountAmount } : {}) }));
+  const clearCart = () => { setCart([]); setSelected(null); setContactId(''); setTab(null); };
+  const showTabs = () => run(async () => { setTabs(await api<any[]>(`/company/pos/configs/${id}/tabs`)); setTabName(''); setModal('tabs'); });
+  /** Reprend une addition dans le panier, avec les prix et le stock de la caisse. */
+  const resume = (b: any) => {
+    setCart(b.lines.map((l: any, i: number) => {
+      const p = catalog.find((x) => x.id === l.productId);
+      const listPrice = p?.price ?? l.unitPrice ?? Math.round(l.totalTtc / l.quantity);
+      return { key: `${l.productId}-${Date.now()}-${i}`, productId: l.productId, name: p?.name ?? l.name, unit: p?.unit ?? l.unit, listPrice, unitPrice: l.unitPrice ?? listPrice,
+        vatRate: p?.vatRate ?? 0, quantity: l.quantity, discountPct: l.discountPct ?? 0, discountAmount: l.discountAmount ?? 0, stock: p?.stock ?? null };
+    }));
+    setContactId(b.contactId ?? ''); setTab({ id: b.id, name: b.name, updatedAt: b.updatedAt }); setSelected(null); setModal(null); focus();
+  };
+  /** Garde le panier dans l'addition (nouvelle ou reprise) et libère la caisse pour le client suivant. */
+  const holdTab = (name?: string) => run(async () => {
+    const body = { name: name ?? tab!.name, contactId: contactId || null, lines: tabLines() };
+    if (tab) await api(`/company/pos/tabs/${tab.id}`, { method: 'PUT', body: { ...body, updatedAt: tab.updatedAt } });
+    else await api(`/company/pos/configs/${id}/tabs`, { body });
+    clearCart(); setModal(null); focus();
+  });
+  const cancelTab = (b: any) => run(async () => {
+    const reason = b.lines.length ? window.prompt(`Motif de l'annulation de l'addition « ${b.name} » (${money(b.totalTtc)}) :`) : '';
+    if (reason === null) return;
+    await api(`/company/pos/tabs/${b.id}/cancel`, { body: reason ? { reason } : {} });
+    if (tab?.id === b.id) clearCart();
+    setTabs(await api<any[]>(`/company/pos/configs/${id}/tabs`));
+  });
   const patch = (key: string, v: Partial<CartLine>) => setCart((c) => c.map((l) => (l.key === key ? { ...l, ...v } : l)));
   const remove = (key: string) => { setCart((c) => c.filter((l) => l.key !== key)); if (selected === key) setSelected(null); };
 
@@ -195,7 +227,7 @@ export default function PosScreen() {
     clientUuid: newUuid(), seq: lastSeq.current + 1, soldAt: new Date().toISOString(), contactId: contactId || null,
     lines: cart.map((l) => ({ productId: l.productId, quantity: l.quantity, unitPrice: l.unitPrice, ...(l.discountPct ? { discountPct: l.discountPct } : {}), ...(l.discountAmount ? { discountAmount: l.discountAmount } : {}) })),
     payments: paid.filter((x) => x.v > 0).map((x) => ({ methodId: x.m.id, amount: Math.round(x.v), ...(refs[x.m.id] ? { reference: refs[x.m.id] } : {}) })),
-    ...(appr ? { approval: appr } : {}),
+    ...(appr ? { approval: appr } : {}), ...(tab ? { tabId: tab.id } : {}),
   });
 
   /** Ticket affiché pour une vente gardée hors ligne (le serveur le recalculera à l'identique). */
@@ -216,7 +248,7 @@ export default function PosScreen() {
   const done = (t: any) => {
     lastSeq.current = Math.max(lastSeq.current + 1, seqOf(t.number));
     kitGet(id).then((k) => k && kitSave({ ...k, lastSeq: lastSeq.current }));
-    setTicket(t); setShare({ email: t.customerEmail ?? '', phone: t.customerPhone ?? '' }); setPay(null); setApproval(null); setCart([]); setSelected(null); setContactId('');
+    setTicket(t); setShare({ email: t.customerEmail ?? '', phone: t.customerPhone ?? '' }); setPay(null); setApproval(null); setCart([]); setSelected(null); setContactId(''); setTab(null);
     if (config?.autoPrint) setTimeout(() => window.print(), 300);
   };
 
@@ -354,8 +386,14 @@ export default function PosScreen() {
             <option value="">Client de passage</option>
             {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          {cart.length > 0 && <button className="btn sm" onClick={() => { setCart([]); setSelected(null); focus(); }}>Vider</button>}
+          {cart.length > 0 && <button className="btn sm" onClick={() => { if (tab) clearCart(); else { setCart([]); setSelected(null); } focus(); }}>{tab ? 'Laisser' : 'Vider'}</button>}
         </div>
+        {tabsOn && session.status === 'open' && canSell && <div className="row small" style={{ padding: '6px 10px', gap: 6, alignItems: 'center', borderBottom: '1px solid var(--line)' }}>
+          {tab ? <span>Addition <b>{tab.name}</b></span> : <span className="muted">Ticket direct</span>}
+          <span style={{ flex: 1 }} />
+          {tab && cart.length > 0 && <button className="btn sm" disabled={busy || !online} onClick={() => holdTab()}>Garder en attente</button>}
+          <button className="btn sm" disabled={busy || !online} onClick={showTabs} title={online ? undefined : 'Les additions demandent le réseau'}>Additions</button>
+        </div>}
         <div className="pos-lines">
           {!cart.length && <p className="muted" style={{ textAlign: 'center', padding: '24px 8px' }}>Scannez ou touchez un article pour commencer le ticket.</p>}
           {cart.map((l) => {
@@ -524,6 +562,34 @@ export default function PosScreen() {
         onClose={() => { setCreating(null); focus(); }} onSaved={productSaved} />}
 
       {modal === 'scan' && <CameraScan onClose={() => { setModal(null); focus(); }} onCode={(c) => { if (scanned(c)) setModal(null); }} />}
+
+      {modal === 'tabs' && (
+        <div className="modal-back" onClick={() => setModal(null)}>
+          <div className="modal" style={{ width: 'min(560px, 100%)', display: 'grid', gap: 12 }} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ margin: 0 }}>Additions ouvertes</h2>
+            <Alert>{error}</Alert>
+            {!tab && cart.length > 0 && <form className="row" style={{ alignItems: 'end' }} onSubmit={(e) => { e.preventDefault(); if (tabName.trim()) holdTab(tabName.trim()); }}>
+              <Field label={`Mettre ce ticket (${money(totals.ttc)}) en attente sous le nom`} value={tabName} onChange={(e) => setTabName(e.target.value)} placeholder="Table 4, Koffi…" autoFocus maxLength={60} />
+              <button className="btn primary" disabled={busy || !tabName.trim()}>Ouvrir l'addition</button>
+            </form>}
+            {!tab && !cart.length && <form className="row" style={{ alignItems: 'end' }} onSubmit={(e) => { e.preventDefault(); if (tabName.trim()) holdTab(tabName.trim()); }}>
+              <Field label="Nouvelle addition vide" value={tabName} onChange={(e) => setTabName(e.target.value)} placeholder="Table 4, Koffi…" maxLength={60} />
+              <button className="btn" disabled={busy || !tabName.trim()}>Ouvrir</button>
+            </form>}
+            {tab && <p className="small muted" style={{ margin: 0 }}>L'addition « {tab.name} » est dans le panier : gardez-la en attente ou encaissez-la avant d'en reprendre une autre.</p>}
+            <div className="table-wrap"><table><thead><tr><th>Addition</th><th>Ouverte</th><th className="n">Total</th><th /></tr></thead><tbody>
+              {tabs.map((b) => <tr key={b.id}><td><b>{b.name}</b><div className="small muted">{b.lines.reduce((a: number, l: any) => a + l.quantity, 0).toLocaleString('fr-FR')} article(s)</div></td>
+                <td className="small">{new Date(b.openedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}{b.openedBy ? ` · ${b.openedBy}` : ''}</td>
+                <td className="n">{money(b.totalTtc)}</td>
+                <td style={{ whiteSpace: 'nowrap' }}><button className="btn sm primary" disabled={busy || !!tab || cart.length > 0} onClick={() => resume(b)}>Reprendre</button>{' '}
+                  <button className="btn sm danger" disabled={busy} onClick={() => cancelTab(b)}>Annuler</button></td></tr>)}
+              {!tabs.length && <tr><td colSpan={4} className="muted" style={{ textAlign: 'center' }}>Aucune addition ouverte.</td></tr>}
+            </tbody></table></div>
+            {!tab && cart.length > 0 && tabs.length > 0 && <p className="small muted" style={{ margin: 0 }}>Pour reprendre une addition, mettez d'abord le ticket en cours en attente ou videz-le.</p>}
+            <div className="row"><button className="btn" onClick={() => { setModal(null); focus(); }}>Fermer</button></div>
+          </div>
+        </div>
+      )}
 
       {modal === 'queue' && (
         <div className="modal-back" onClick={() => setModal(null)}>

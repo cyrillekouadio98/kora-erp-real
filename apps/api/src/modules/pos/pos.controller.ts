@@ -48,6 +48,7 @@ const OrderSchema = z.object({
   }).strict()).min(1, { message: 'Le ticket est vide' }).max(300),
   payments: z.array(PaymentSchema).max(10),
   approval: z.object({ userId: uuid('Responsable introuvable'), pin }).strict().nullable().optional(),
+  tabId: uuid('Addition introuvable').nullable().optional(),
 }).strict();
 
 @ApiTags('Point de vente')

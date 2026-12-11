@@ -40,7 +40,7 @@ export interface OrderLineInput { productId: string; quantity: number; unitPrice
 export interface PaymentInput { methodId: string; amount: number; reference?: string | null }
 export interface OrderInput {
   clientUuid: string; seq?: number; soldAt?: string; offline?: boolean; contactId?: string | null;
-  lines: OrderLineInput[]; payments: PaymentInput[]; approval?: { userId: string; pin: string } | null;
+  lines: OrderLineInput[]; payments: PaymentInput[]; approval?: { userId: string; pin: string } | null; tabId?: string | null;
 }
 export interface RefundInput {
   clientUuid: string; sessionId: string; reason: string; restock: boolean; lines: { lineId: string; quantity: number }[]; payments?: PaymentInput[];
@@ -767,7 +767,13 @@ export class PosService {
     const soldAt = input.soldAt ? new Date(input.soldAt) : new Date();
     if (soldAt.getTime() > Date.now() + 5 * 60_000) throw badRequest("L'heure de vente est dans le futur : vérifiez l'horloge de l'appareil.", undefined, 'future_sale');
     const o = await this.insertOrder(trx, t, { clientUuid: input.clientUuid, session: s, type: 'sale', seq: input.seq, soldAt, offline: !!input.offline, contactId, approvedBy, lines, payments, change });
-    await this.audit.tenant(trx, t.ctx, { action: 'pos.order_sold', entityType: 'pos_order', entityId: o.id, data: { number: o.number, session: s.number, totalTtc: o.totals.ttc, discount: o.totals.discount, approvedBy, offline: !!input.offline } });
+    if (input.tabId) {
+      // Addition encaissée : soldée par ce ticket. Hors ligne, la vente a eu lieu : elle est gardée même si l'addition a été soldée ailleurs.
+      const tab = await trx.selectFrom('pos_tab').select(['id', 'name', 'status']).where('id', '=', input.tabId).forUpdate().executeTakeFirst();
+      if (tab?.status === 'open') await trx.updateTable('pos_tab').set({ status: 'paid', order_id: o.id, closed_by: t.ctx.userId, closed_at: new Date() }).where('id', '=', tab.id).execute();
+      else if (!input.offline) throw conflict(tab ? `L'addition « ${tab.name} » est ${tab.status === 'paid' ? 'déjà encaissée' : 'annulée'}.` : 'Addition introuvable.', 'tab_closed');
+    }
+    await this.audit.tenant(trx, t.ctx, { action: 'pos.order_sold', entityType: 'pos_order', entityId: o.id, data: { number: o.number, session: s.number, totalTtc: o.totals.ttc, discount: o.totals.discount, approvedBy, offline: !!input.offline, tabId: input.tabId ?? null } });
     return { id: o.id, duplicate: false };
   }
 
