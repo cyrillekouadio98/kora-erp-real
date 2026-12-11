@@ -13,6 +13,7 @@ export default function CompanyFeatures() {
   const [mods, setMods] = useState<any>(null);
   const [modConfirm, setModConfirm] = useState<{ m: any; enabled: boolean | null } | null>(null);
   const [profiles, setProfiles] = useState<any[]>([]);
+  const [pack, setPack] = useState('boutique');
   const [choice, setChoice] = useState<Record<string, any>>({});
   const [ask, setAsk] = useState('');
   const [result, setResult] = useState<{ key: string; r: any } | null>(null);
@@ -48,25 +49,35 @@ export default function CompanyFeatures() {
       <div className="page-head"><h1>Modules et fonctionnalités{data && <> · {data.company.name}</>}</h1><Link className="btn sm" href="/console/fonctionnalites">Toutes les entreprises</Link></div>
       <Alert>{error}</Alert>
       {notice && <Alert kind="ok">{notice}</Alert>}
-      {mods && profiles.map((p) => { const c = choice[p.key]; if (!c) return null; const res = result && result.key === p.key ? result.r : null; return (
+      {mods && profiles.filter((p) => p.key === pack).map((p) => { const c = choice[p.key]; if (!c) return null; const res = result && result.key === p.key ? result.r : null; return (
       <section key={p.key} className="card" style={{ display: 'grid', gap: 10 }}>
-        <header><h2>{p.label}</h2><span className="small muted">1 à 3 caisses</span></header>
-        <p className="small" style={{ margin: 0 }}>{p.description} Pour une entreprise <b>en préparation</b>, le profil crée aussi une caisse de vente par poste (« Caisse 1 »…), chacune avec son compte de caisse. Il peut être rejoué : ce qui existe déjà est gardé.</p>
+        <header><h2>Pack métier</h2>
+          <select className="input" style={{ width: 'auto' }} value={pack} onChange={(e) => { setPack(e.target.value); setAsk(''); setResult(null); }} aria-label="Pack métier">
+            {profiles.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></header>
+        <p className="small" style={{ margin: 0 }}>{p.description}</p>
+        <div className="small" style={{ display: 'grid', gap: 4 }}>
+          {p.features.length > 0 && <div>Fonctionnalités activées : {p.features.map((f: any) => <Pill key={f.key} tone="ok">{f.label}</Pill>)}</div>}
+          <div className="muted">Pour une entreprise <b>en préparation</b>, le pack crée aussi {p.registers ? <>une caisse de vente par poste (« Caisse 1 »…), chacune avec son compte de caisse{p.categories.length ? ', et ' : '.'}</> : null}
+            {p.categories.length ? <>les catégories d&apos;articles {p.categories.map((n: string) => `« ${n} »`).join(', ')}.</> : null}
+            {!p.registers && !p.categories.length && <>rien de plus.</>} Il peut être rejoué : ce qui existe déjà est gardé.</div>
+        </div>
         <div className="row" style={{ alignItems: 'end', gap: 16 }}>
-          <label className="field" style={{ width: 160 }}>Nombre de caisses<select className="input" value={c.registers} onChange={(e) => setChoice({ ...choice, [p.key]: { ...c, registers: Number(e.target.value) } })}>{[1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+          {p.registers && <label className="field" style={{ width: 160 }}>Nombre de caisses<select className="input" value={c.registers} onChange={(e) => setChoice({ ...choice, [p.key]: { ...c, registers: Number(e.target.value) } })}>{[1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>}
           {p.options.map((o: any) => <label key={o.key} className="small row" style={{ gap: 6 }}><input type="checkbox" checked={!!c[o.key]} onChange={(e) => setChoice({ ...choice, [p.key]: { ...c, [o.key]: e.target.checked } })} />{o.label}</label>)}
         </div>
         {ask === p.key ? <div className="row" style={{ alignItems: 'center' }}>
-          <span className="small"><b>Appliquer le {p.label.toLowerCase()} à {mods.company.name} ?</b> Les modules retirés disparaîtront des menus de ses utilisateurs (données conservées).</span>
+          <span className="small"><b>Appliquer le {p.label} à {mods.company.name} ?</b> Les modules retirés disparaîtront des menus de ses utilisateurs (données conservées).</span>
           <button className="btn sm primary" disabled={busy} onClick={() => applyProfile(p.key)}>Confirmer</button>
           <button className="btn sm" disabled={busy} onClick={() => setAsk('')}>Annuler</button>
-        </div> : <div><button className="btn primary" disabled={busy} onClick={() => { setResult(null); setAsk(p.key); }}>Appliquer le {p.label.toLowerCase()}</button></div>}
+        </div> : <div><button className="btn primary" disabled={busy} onClick={() => { setResult(null); setAsk(p.key); }}>Appliquer le {p.label}</button></div>}
         {res && <Alert kind="ok"><div style={{ display: 'grid', gap: 6 }}>
-          <div><b>Profil appliqué.</b> {res.modules.filter((m: any) => m.result !== 'unchanged').map((m: any) => `${m.label} : ${RESULT[m.result]}`).join(' · ') || 'Les modules étaient déjà réglés.'}</div>
-          {res.registers
+          <div><b>Pack appliqué.</b> {res.modules.filter((m: any) => m.result !== 'unchanged').map((m: any) => `${m.label} : ${RESULT[m.result]}`).join(' · ') || 'Les modules étaient déjà réglés.'}</div>
+          {res.features?.some((f: any) => f.result === 'enabled') && <div>Fonctionnalités activées : {res.features.filter((f: any) => f.result === 'enabled').map((f: any) => f.label).join(', ')}.</div>}
+          {res.categories && <div>Catégories d&apos;articles : {res.categories.created.length ? <>créées {res.categories.created.join(', ')}</> : 'aucune à créer'}{res.categories.existing.length > 0 && <> · déjà présentes {res.categories.existing.join(', ')}</>}.</div>}
+          {!p.registers ? null : res.registers
             ? <div>Caisses : {res.registers.created.length ? <>créées {res.registers.created.join(', ')}</> : 'aucune à créer'}{res.registers.existing.length > 0 && <> · déjà présentes {res.registers.existing.join(', ')}</>}.</div>
             : <div>Entreprise en service : ses caisses restent à la main du client. À lui faire faire : <b>Point de vente → Caisses</b>, une caisse par poste, chacune sur son compte de caisse (<b>Trésorerie</b> → nouveau compte « Caisse 2 »…), puis inviter chaque caissier avec le rôle <b>Caissier</b>.</div>}
-          <div className="small">Rôles déjà prêts dans l&apos;entreprise : Caissier (encaisse, ne voit ni marges ni achats), Directeur / gérant (contrôle et clôture les caisses), Magasinier (réceptions, inventaires).</div>
+          {p.registers && <div className="small">Rôles déjà prêts dans l&apos;entreprise : Caissier (encaisse, ne voit ni marges ni achats), Directeur / gérant (contrôle et clôture les caisses), Magasinier (réceptions, inventaires).</div>}
           {res.note && <div className="small"><b>À savoir :</b> {res.note}</div>}
         </div></Alert>}
         {!res && p.note && <p className="small muted" style={{ margin: 0 }}><b>À savoir :</b> {p.note}</p>}

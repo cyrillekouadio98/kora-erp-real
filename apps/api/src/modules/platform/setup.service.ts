@@ -16,6 +16,8 @@ import { PosService } from '../pos/pos.service';
 import { NewSite, SitesService } from '../sites/sites.service';
 import { TreasuryService } from '../treasury/treasury.service';
 
+export interface StarterCategory { name: string; kind?: 'good' | 'service'; unit?: string; vatRate?: number }
+
 /** Validité des invitations envoyées à la remise : le client a le temps de s'organiser. */
 const HANDOVER_INVITE_DAYS = 30;
 const COMPANY_COLUMNS = { name: 'name', legalForm: 'legal_form', rccm: 'rccm', taxId: 'tax_id', taxRegime: 'tax_regime', address: 'address', city: 'city', phone: 'phone', email: 'email', activity: 'activity' } as const;
@@ -224,6 +226,26 @@ export class SetupService {
       created.push(name);
     }
     return { created, existing };
+  }
+
+  /** Catégories d'articles de départ d'un pack métier ; une catégorie du même nom (même archivée) est gardée telle quelle. */
+  async starterCategories(auth: AuthInfo, id: string, categories: StarterCategory[], ip?: string | null) {
+    const t = await this.tenantFor(auth, id, ip);
+    return this.db.tenant(t.ctx, async (trx) => {
+      const names = new Set((await trx.selectFrom('product_category').select('name').execute()).map((c) => c.name.trim().toLowerCase()));
+      let position = Number((await trx.selectFrom('product_category').select(sql<number>`coalesce(max(position), 0)`.as('p')).executeTakeFirstOrThrow()).p);
+      const created: string[] = [], existing: string[] = [];
+      for (const c of categories) {
+        if (names.has(c.name.toLowerCase())) { existing.push(c.name); continue; }
+        await trx.insertInto('product_category').values({
+          company_id: id, name: c.name, position: ++position, kind: c.kind ?? 'good', unit: c.unit ?? 'Unité', vat_rate: c.vatRate ?? 18,
+          ...(c.kind === 'service' ? { sales_account: '706000', purchase_account: '605000' } : {}),
+        }).execute();
+        created.push(c.name);
+      }
+      if (created.length) await this.audit.tenant(trx, t.ctx, { action: 'product_category.created', entityType: 'company', entityId: id, data: { starter: created } });
+      return { created, existing };
+    });
   }
 
   async updateAccount(auth: AuthInfo, id: string, accountId: string, input: { name?: string; bankName?: string | null; accountNumber?: string | null }, ip?: string | null) {

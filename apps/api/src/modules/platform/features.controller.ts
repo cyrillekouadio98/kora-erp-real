@@ -7,7 +7,7 @@ import { FEATURES } from '../../common/features';
 import { applyModuleChoices, CORE_MODULES, moduleDef, MODULES } from '../../common/modules';
 import type { Trx } from '../../db/database.service';
 import { normalizeEntitlements } from '../billing/entitlements';
-import { SetupService } from './setup.service';
+import { SetupService, StarterCategory } from './setup.service';
 import { isUuid } from '../../common/ids';
 import { AuthInfo, clientIp, KoraRequest } from '../../common/request-context';
 import { parse } from '../../common/validation';
@@ -161,32 +161,68 @@ async function changeModule(trx: Trx, audit: AuditService, userId: string, id: s
 }
 
 /**
- * Profils types : modules gardés et retirés pour un métier, options cochées dans la console
- * (chaque option garde ses modules si elle est cochée, les retire sinon), caisses de vente à créer.
+ * Packs métier : modules gardés et retirés, options cochées dans la console (chaque option garde ses modules si elle
+ * est cochée, les retire sinon), fonctionnalités du métier activées, et, pour une entreprise en préparation, caisses de
+ * vente (packs avec point de vente) et catégories d'articles de départ.
  */
-interface ProfileDef { key: string; label: string; description: string; note?: string; off: string[]; on: string[]; options: { key: string; label: string; modules: string[]; default: boolean }[] }
+interface ProfileDef {
+  key: string; label: string; description: string; note?: string; off: string[]; on: string[];
+  options: { key: string; label: string; modules: string[]; default: boolean }[];
+  features: string[]; categories: StarterCategory[];
+}
 export const PROFILES: ProfileDef[] = [
   {
-    key: 'boutique', label: 'Profil Boutique',
-    description: 'Ce dont une boutique se sert chaque jour : point de vente, stocks, rapports et point journalier. Employés, Congés, Évaluations, Paie et Calendrier sont retirés.',
+    key: 'boutique', label: 'Pack Commerce',
+    description: 'Boutique, supérette, quincaillerie, vente en gros : point de vente, stocks, rapports et point journalier. Employés, Congés, Évaluations, Paie et Calendrier sont retirés. Active la vente par carton ou sac, les listes de prix (détail, gros), le réapprovisionnement et les relances des clients.',
     off: ['employees', 'leave', 'evaluations', 'payroll', 'calendar'], on: ['stock', 'pos', 'reports'],
     options: [
       { key: 'purchases', label: 'Garder les Achats (fournisseurs avec factures)', modules: ['purchases'], default: true },
       { key: 'accounting', label: 'Garder la Comptabilité (un comptable s’en sert)', modules: ['accounting'], default: false },
     ],
+    features: ['units', 'price_lists', 'restock', 'auto_reminders'],
+    categories: [{ name: 'Alimentation' }, { name: 'Boissons' }, { name: 'Hygiène et entretien' }, { name: 'Divers' }],
   },
   {
-    key: 'restaurant', label: 'Profil Restaurant',
-    description: 'Point de vente pour encaisser en salle et à emporter, stocks des boissons et des denrées, achats aux fournisseurs, rapports et point journalier ; le personnel (employés, congés, paie) au choix. Évaluations et Calendrier sont retirés.',
-    note: 'Pensez à activer les nouveautés « Lots et dates de péremption » (denrées) et « Unités de mesure » (casier, carton, kg) si le client en a besoin. Kora ne gère pas encore les tables, l’envoi en cuisine ni les fiches techniques (un plat vendu ne déduit pas ses ingrédients) : les denrées utilisées se sortent par un bon de sortie « Consommation interne ».',
+    key: 'restaurant', label: 'Pack Restaurant',
+    description: 'Point de vente pour encaisser en salle et à emporter, stocks des boissons et des denrées, achats aux fournisseurs, rapports et point journalier ; le personnel (employés, congés, paie) au choix. Évaluations et Calendrier sont retirés. Active les unités (casier, carton, kg) et les lots avec dates de péremption.',
+    note: 'Kora ne gère pas encore les tables, l’envoi en cuisine ni les fiches techniques (un plat vendu ne déduit pas ses ingrédients) : les denrées utilisées se sortent par un bon de sortie « Consommation interne ».',
     off: ['evaluations', 'calendar'], on: ['stock', 'pos', 'reports'],
     options: [
       { key: 'purchases', label: 'Garder les Achats (fournisseurs avec factures)', modules: ['purchases'], default: true },
       { key: 'staff', label: 'Garder le personnel : Employés, Congés et Paie (serveurs et cuisiniers déclarés)', modules: ['employees', 'leave', 'payroll'], default: true },
       { key: 'accounting', label: 'Garder la Comptabilité (un comptable s’en sert)', modules: ['accounting'], default: false },
     ],
+    features: ['units', 'stock_lots'],
+    categories: [{ name: 'Plats', unit: 'Portion' }, { name: 'Boissons', unit: 'Bouteille' }, { name: 'Desserts', unit: 'Portion' }, { name: 'Denrées', unit: 'kg' }],
+  },
+  {
+    key: 'maquis', label: 'Pack Maquis',
+    description: 'Maquis, bar, buvette : point de vente rapide, stock des boissons au casier et à la bouteille, achats aux dépôts et brasseries, rapports et point journalier. Employés, Congés, Paie, Évaluations et Calendrier sont retirés (le personnel au choix). Active les unités (casier de 12 ou 24, bouteille).',
+    note: 'Prévoir pour chaque boisson l’unité « Casier » (12 ou 24 bouteilles) en plus de la bouteille. Les consignes des casiers et bouteilles et les additions ouvertes par table arrivent dans une prochaine version.',
+    off: ['evaluations', 'calendar'], on: ['stock', 'pos', 'reports'],
+    options: [
+      { key: 'purchases', label: 'Garder les Achats (dépôts, brasseries)', modules: ['purchases'], default: true },
+      { key: 'staff', label: 'Garder le personnel : Employés, Congés et Paie (serveuses déclarées)', modules: ['employees', 'leave', 'payroll'], default: false },
+      { key: 'accounting', label: 'Garder la Comptabilité (un comptable s’en sert)', modules: ['accounting'], default: false },
+    ],
+    features: ['units'],
+    categories: [{ name: 'Bières', unit: 'Bouteille' }, { name: 'Sucreries et eaux', unit: 'Bouteille' }, { name: 'Vins et liqueurs', unit: 'Bouteille' }, { name: 'Grillades et plats', unit: 'Portion' }],
+  },
+  {
+    key: 'immobilier', label: 'Pack Immobilier',
+    description: 'Propriétaire ou gestionnaire de biens loués : gestion locative (biens, lots, baux, appels de loyer, quittances, cautions), contrats, relances des loyers impayés, comptabilité et rapports. Le point de vente et les stocks sont retirés, ainsi qu’Évaluations et Calendrier.',
+    note: 'Pas encore de gestion pour le compte de propriétaires (mandats, honoraires, reversement des loyers) ni d’états des lieux.',
+    off: ['pos', 'stock', 'evaluations', 'calendar'], on: ['reports'],
+    options: [
+      { key: 'purchases', label: 'Garder les Achats (travaux, entretien)', modules: ['purchases'], default: true },
+      { key: 'staff', label: 'Garder le personnel : Employés, Congés et Paie', modules: ['employees', 'leave', 'payroll'], default: false },
+      { key: 'accounting', label: 'Garder la Comptabilité', modules: ['accounting'], default: true },
+    ],
+    features: ['rentals', 'contracts', 'auto_reminders'],
+    categories: [],
   },
 ];
+const hasPos = (d: ProfileDef) => d.on.includes('pos');
 /** Ordre des changements : on retire un module avant ses prérequis, on ouvre un prérequis avant ce qui en dépend. */
 const OFF_ORDER = ['payroll', 'evaluations', 'leave', 'employees', 'calendar', 'pos', 'stock', 'purchases', 'accounting', 'reports', 'bank'];
 const byOrder = (keys: string[], order: string[]) => [...new Set(keys)].sort((a, b) => order.indexOf(a) - order.indexOf(b));
@@ -200,7 +236,11 @@ export class ProfilesController {
   @PlatformRoles('super_admin', 'sales_admin', 'support')
   @Get()
   list() {
-    return PROFILES.map(({ key, label, description, note, options }) => ({ key, label, description, note: note ?? null, options: options.map(({ key: k, label: l, default: d }) => ({ key: k, label: l, default: d })) }));
+    return PROFILES.map((p) => ({
+      key: p.key, label: p.label, description: p.description, note: p.note ?? null, registers: hasPos(p),
+      options: p.options.map(({ key: k, label: l, default: d }) => ({ key: k, label: l, default: d })),
+      features: p.features.map((k) => ({ key: k, label: FEATURES.find((f) => f.key === k)!.label })), categories: p.categories.map((c) => c.name),
+    }));
   }
 
   /**
@@ -214,15 +254,16 @@ export class ProfilesController {
     if (!isUuid(id)) throw notFound('Entreprise');
     const def = PROFILES.find((p) => p.key === key);
     if (!def) throw notFound('Profil');
-    const input = parse(z.object({ registers: z.number().int().min(1).max(3), ...Object.fromEntries(def.options.map((o) => [o.key, z.boolean()])) }).strict(), body) as { registers: number } & Record<string, boolean>;
+    const input = parse(z.object({ registers: z.number().int().min(1).max(3).default(1), ...Object.fromEntries(def.options.map((o) => [o.key, z.boolean()])) }).strict(), body) as { registers: number } & Record<string, boolean>;
     const chosen = def.options.filter((o) => input[o.key]).flatMap((o) => o.modules);
     const dropped = def.options.filter((o) => !input[o.key]).flatMap((o) => o.modules);
     const off = byOrder([...def.off, ...dropped].filter((k) => !chosen.includes(k)), OFF_ORDER);
     const on = byOrder([...def.on, ...chosen], [...OFF_ORDER].reverse());
-    const { company, modules, preparing } = await this.db.platform(async (trx) => {
+    const { company, modules, features, preparing } = await this.db.platform(async (trx) => {
       const c = await trx.selectFrom('company').select(['id', 'name']).where('id', '=', id).executeTakeFirst();
       if (!c) throw notFound('Entreprise');
       const out: { key: string; label: string; result: 'removed' | 'enabled' | 'unchanged' | 'not_in_plan' }[] = [];
+      const features: { key: string; label: string; result: 'enabled' | 'unchanged' }[] = [];
       const state = async (k: string) => (await moduleState(trx, id)).modules.find((m) => m.key === k)!;
       for (const k of off) {
         const m = await state(k);
@@ -237,11 +278,21 @@ export class ProfilesController {
         else if (m.requires.some((r) => out.find((o) => o.key === r)?.result === 'not_in_plan')) out.push({ key: k, label: m.label, result: 'not_in_plan' });
         else { await changeModule(trx, this.audit, auth.userId, id, k, null); out.push({ key: k, label: m.label, result: 'enabled' }); }
       }
+      // Fonctionnalités du métier : activées si elles ne le sont pas, jamais retirées.
+      const enabled = new Set((await trx.selectFrom('company_feature').select('feature').where('company_id', '=', id).execute()).map((f) => f.feature));
+      for (const k of def.features) {
+        const f = FEATURES.find((x) => x.key === k)!;
+        if (enabled.has(k)) { features.push({ key: k, label: f.label, result: 'unchanged' }); continue; }
+        await trx.insertInto('company_feature').values({ company_id: id, feature: k, enabled_by: auth.userId }).onConflict((oc) => oc.doNothing()).execute();
+        await this.audit.platform(trx, auth.userId, { companyId: id, action: 'feature.enabled', entityType: 'company', entityId: id, data: { feature: k, label: f.label, profile: def.key } });
+        features.push({ key: k, label: f.label, result: 'enabled' });
+      }
       const setup = await trx.selectFrom('company_setup').select('handed_over_at').where('company_id', '=', id).executeTakeFirst();
       await this.audit.platform(trx, auth.userId, { companyId: id, action: 'profile.applied', entityType: 'company', entityId: id, data: { profile: def.key, ...input } });
-      return { company: c, modules: out, preparing: !!setup && !setup.handed_over_at };
+      return { company: c, modules: out, features, preparing: !!setup && !setup.handed_over_at };
     });
-    const registers = preparing ? await this.setup.shopRegisters(auth, id, input.registers, clientIp(req)) : null;
-    return { company, modules, registers, preparing, note: def.note ?? null };
+    const registers = preparing && hasPos(def) ? await this.setup.shopRegisters(auth, id, input.registers, clientIp(req)) : null;
+    const categories = preparing && def.categories.length ? await this.setup.starterCategories(auth, id, def.categories, clientIp(req)) : null;
+    return { company, modules, features, registers, categories, preparing, note: def.note ?? null };
   }
 }

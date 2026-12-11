@@ -112,7 +112,8 @@ describe('Modules activables par entreprise', () => {
 
   it('applique le profil Restaurant : personnel gardé si la formule l’inclut, notes sur ce qui manque', async () => {
     const list = (await support.agent.get(`/platform/companies/${client.companyId}/profiles`)).body;
-    expect(list.map((p: any) => p.key)).toEqual(['boutique', 'restaurant']);
+    expect(list.map((p: any) => p.key)).toEqual(['boutique', 'restaurant', 'maquis', 'immobilier']);
+    expect(list[1]).toMatchObject({ registers: true, features: [{ key: 'units' }, { key: 'stock_lots' }], categories: ['Plats', 'Boissons', 'Desserts', 'Denrées'] });
     expect(list[1].options.map((o: any) => [o.key, o.default])).toEqual([['purchases', true], ['staff', true], ['accounting', false]]);
     expect((await sales.agent.post(`/platform/companies/${client.companyId}/profiles/restaurant`).send({ registers: 1, purchases: true })).body.error.code).toBe('invalid_request');
     // Formule Premium : le personnel est inclus, il est gardé.
@@ -123,9 +124,26 @@ describe('Modules activables par entreprise', () => {
     expect(res).toMatchObject({ leave: 'enabled', payroll: 'enabled', employees: 'unchanged', evaluations: 'unchanged', calendar: 'removed', accounting: 'removed', pos: 'unchanged' });
     expect(r.registers.created).toEqual(['Caisse 1', 'Caisse 2']);
     expect(r.note).toMatch(/fiches techniques/);
+    expect(r.features).toEqual([{ key: 'units', label: 'Unités de mesure', result: 'enabled' }, { key: 'stock_lots', label: 'Lots et dates de péremption', result: 'enabled' }]);
+    expect(r.categories).toEqual({ created: ['Plats', 'Boissons', 'Desserts', 'Denrées'], existing: [] });
     // Sans personnel : la paie part avant les employés (dépendances respectées).
     const r2 = (await sales.agent.post(`/platform/companies/${p}/profiles/restaurant`).send({ registers: 2, purchases: true, staff: false, accounting: false })).body;
     expect(Object.fromEntries(r2.modules.map((m: any) => [m.key, m.result]))).toMatchObject({ payroll: 'removed', leave: 'removed', employees: 'removed' });
+    expect(r2.features.every((f: any) => f.result === 'unchanged')).toBe(true);
+    expect(r2.categories).toEqual({ created: [], existing: ['Plats', 'Boissons', 'Desserts', 'Denrées'] });
     expect((await sales.agent.post(`/platform/companies/${p}/profiles/cantine`).send({ registers: 1 })).status).toBe(404);
+  });
+
+  it('applique le pack Maquis puis le pack Immobilier : caisses et catégories, fonctionnalités, point de vente retiré', async () => {
+    const p = (await sales.agent.post('/platform/setup').send({ name: 'Maquis Chez Tantie', city: 'Abidjan', planCode: 'premium', billingCycle: 'monthly' })).body.id;
+    const r = (await sales.agent.post(`/platform/companies/${p}/profiles/maquis`).send({ registers: 1, purchases: true, staff: false, accounting: false })).body;
+    expect(Object.fromEntries(r.modules.map((m: any) => [m.key, m.result]))).toMatchObject({ payroll: 'removed', employees: 'removed', pos: 'unchanged', stock: 'unchanged' });
+    expect(r.features).toEqual([{ key: 'units', label: 'Unités de mesure', result: 'enabled' }]);
+    expect(r.registers.created).toEqual(['Caisse 1']);
+    expect(r.categories.created).toEqual(expect.arrayContaining(['Bières', 'Sucreries et eaux', 'Vins et liqueurs', 'Grillades et plats']));
+    const i = (await sales.agent.post(`/platform/companies/${p}/profiles/immobilier`).send({ purchases: true, staff: false, accounting: true })).body;
+    expect(Object.fromEntries(i.modules.map((m: any) => [m.key, m.result]))).toMatchObject({ pos: 'removed', stock: 'removed', accounting: 'enabled' });
+    expect(i.features.map((f: any) => [f.key, f.result])).toEqual([['rentals', 'enabled'], ['contracts', 'enabled'], ['auto_reminders', 'enabled']]);
+    expect(i).toMatchObject({ registers: null, categories: null });
   });
 });
