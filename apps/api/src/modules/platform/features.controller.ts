@@ -197,15 +197,15 @@ export const PROFILES: ProfileDef[] = [
   },
   {
     key: 'maquis', label: 'Pack Maquis',
-    description: 'Maquis, bar, buvette : point de vente rapide, stock des boissons au casier et à la bouteille, achats aux dépôts et brasseries, rapports et point journalier. Employés, Congés, Paie, Évaluations et Calendrier sont retirés (le personnel au choix). Active les unités (casier de 12 ou 24, bouteille) et les additions ouvertes par table.',
-    note: 'Prévoir pour chaque boisson l’unité « Casier » (12 ou 24 bouteilles) en plus de la bouteille. Les additions ouvertes permettent de servir une table toute la soirée et d’encaisser à la fin. Les consignes des casiers et bouteilles arrivent dans une prochaine version.',
+    description: 'Maquis, bar, buvette : point de vente rapide, stock des boissons au casier et à la bouteille, achats aux dépôts et brasseries, rapports et point journalier. Employés, Congés, Paie, Évaluations et Calendrier sont retirés (le personnel au choix). Active les unités (casier de 12 ou 24, bouteille), les additions ouvertes par table et les consignes des casiers et bouteilles.',
+    note: 'Prévoir pour chaque boisson l’unité « Casier » (12 ou 24 bouteilles) en plus de la bouteille. Les additions ouvertes permettent de servir une table toute la soirée et d’encaisser à la fin. Les consignes suivent les casiers et bouteilles reçus des dépôts, rendus, prêtés aux clients : créez d’abord les emballages (Point de vente → Consignes).',
     off: ['evaluations', 'calendar'], on: ['stock', 'pos', 'reports'],
     options: [
       { key: 'purchases', label: 'Garder les Achats (dépôts, brasseries)', modules: ['purchases'], default: true },
       { key: 'staff', label: 'Garder le personnel : Employés, Congés et Paie (serveuses déclarées)', modules: ['employees', 'leave', 'payroll'], default: false },
       { key: 'accounting', label: 'Garder la Comptabilité (un comptable s’en sert)', modules: ['accounting'], default: false },
     ],
-    features: ['units', 'pos_tabs'],
+    features: ['units', 'pos_tabs', 'deposits'],
     categories: [{ name: 'Bières', unit: 'Bouteille' }, { name: 'Sucreries et eaux', unit: 'Bouteille' }, { name: 'Vins et liqueurs', unit: 'Bouteille' }, { name: 'Grillades et plats', unit: 'Portion' }],
   },
   {

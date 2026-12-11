@@ -138,7 +138,7 @@ describe('Modules activables par entreprise', () => {
     const p = (await sales.agent.post('/platform/setup').send({ name: 'Maquis Chez Tantie', city: 'Abidjan', planCode: 'premium', billingCycle: 'monthly' })).body.id;
     const r = (await sales.agent.post(`/platform/companies/${p}/profiles/maquis`).send({ registers: 1, purchases: true, staff: false, accounting: false })).body;
     expect(Object.fromEntries(r.modules.map((m: any) => [m.key, m.result]))).toMatchObject({ payroll: 'removed', employees: 'removed', pos: 'unchanged', stock: 'unchanged' });
-    expect(r.features.map((f: any) => [f.key, f.result])).toEqual([['units', 'enabled'], ['pos_tabs', 'enabled']]);
+    expect(r.features.map((f: any) => [f.key, f.result])).toEqual([['units', 'enabled'], ['pos_tabs', 'enabled'], ['deposits', 'enabled']]);
     expect(r.registers.created).toEqual(['Caisse 1']);
     expect(r.categories.created).toEqual(expect.arrayContaining(['Bières', 'Sucreries et eaux', 'Vins et liqueurs', 'Grillades et plats']));
     const i = (await sales.agent.post(`/platform/companies/${p}/profiles/immobilier`).send({ purchases: true, staff: false, accounting: true })).body;

@@ -180,6 +180,11 @@ export const FEATURES: FeatureDef[] = [
     inUse: async (trx, companyId) => (await sql<{ used: boolean }>`SELECT fleet_in_use(${companyId}) AS used`.execute(trx)).rows[0]?.used === true,
   },
   {
+    key: 'deposits', version: '1.8', label: "Consignes d'emballages",
+    description: "Casiers et bouteilles consignés : emballages reçus des dépôts et brasseries (consigne payée), vides rendus aux fournisseurs, emballages prêtés aux clients (consigne encaissée, au tiroir de la caisse ou sur un compte), vides rendus par les clients et remboursés. Parc d'emballages, emballages dus à chaque fournisseur et chez chaque client ; écritures aux comptes 4094 et 4194.",
+    inUse: async (trx, companyId) => !!(await trx.selectFrom('deposit_move').select('id').where('company_id', '=', companyId).limit(1).executeTakeFirst()),
+  },
+  {
     key: 'pos_tabs', version: '1.8', label: 'Additions ouvertes',
     description: "Au point de vente, une table ou un client garde son addition ouverte : on y ajoute des articles au fil du service depuis n'importe quelle caisse du site, puis on l'encaisse en une seule vente. Liste des additions en cours avec leur montant ; annulation d'une addition avec son motif.",
     inUse: async (trx, companyId) => !!(await trx.selectFrom('pos_tab').select('id').where('company_id', '=', companyId).where('status', '=', 'open').limit(1).executeTakeFirst()),

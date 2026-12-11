@@ -201,7 +201,7 @@ export const APPS: App[] = [
     { href: '/app/flotte', label: 'Véhicules' }, { href: '/app/flotte/depenses', label: 'Dépenses' }, { href: '/app/flotte/analyse', label: 'Analyse' },
   ] },
   { key: 'pos', label: 'Point de vente', href: '/app/pos', perm: 'pos.read', module: 'sales', pages: [
-    { href: '/app/pos', label: 'Caisses' }, { href: '/app/pos/sessions', label: 'Sessions' }, { href: '/app/pos/tickets', label: 'Tickets' }, { href: '/app/pos/rapports', label: 'Rapports' },
+    { href: '/app/pos', label: 'Caisses' }, { href: '/app/pos/sessions', label: 'Sessions' }, { href: '/app/pos/tickets', label: 'Tickets' }, { href: '/app/pos/rapports', label: 'Rapports' }, { href: '/app/pos/consignes', label: 'Consignes', feature: 'deposits' },
   ] },
   { key: 'reports', label: 'Rapports', href: '/app/rapports', perm: 'reports.read' },
   { key: 'daily', label: 'Point journalier', href: '/app/point-journalier', perm: 'reports.read' },
