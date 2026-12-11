@@ -49,6 +49,7 @@ const OrderSchema = z.object({
   payments: z.array(PaymentSchema).max(10),
   approval: z.object({ userId: uuid('Responsable introuvable'), pin }).strict().nullable().optional(),
   tabId: uuid('Addition introuvable').nullable().optional(),
+  deposit: z.boolean().optional(),
 }).strict();
 
 @ApiTags('Point de vente')

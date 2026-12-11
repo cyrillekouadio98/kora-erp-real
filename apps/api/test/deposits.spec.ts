@@ -1,10 +1,11 @@
 import { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { createApp, platformUser, resetDb, signup, TIERS } from './helpers';
 
 describe("Consignes d'emballages", () => {
   let app: INestApplication;
   let owner: Awaited<ReturnType<typeof signup>>;
-  let config: string, session: string, bank: string, cashAcc: string, solibra: string, koffi: string, crate: string, bottle: string;
+  let beer: string, service: string, config: string, session: string, bank: string, cashAcc: string, solibra: string, koffi: string, crate: string, bottle: string;
   const ledger = async (code: string) => {
     const r = (await owner.agent.get('/company/accounting/trial-balance')).body.accounts.find((a: any) => a.account === code);
     return r ? Math.round(Number(r.debit) - Number(r.credit)) : 0;
@@ -20,6 +21,9 @@ describe("Consignes d'emballages", () => {
     const accounts = (await owner.agent.get('/company/treasury/accounts')).body;
     cashAcc = accounts.find((a: any) => a.kind === 'cash').id;
     bank = (await owner.agent.post('/company/treasury/accounts').send({ kind: 'bank', name: 'Banque', openingBalance: 500000 })).body.id ?? accounts.find((a: any) => a.kind === 'bank')?.id;
+    beer = (await owner.agent.post('/company/products').send({ name: 'Bière 65 cl', salePrice: 1000, purchasePrice: 650, vatRate: 0, unit: 'bouteille' })).body.id;
+    service = (await owner.agent.post('/company/products').send({ kind: 'service', name: 'Service traiteur', salePrice: 5000, vatRate: 0 })).body.id;
+    expect((await owner.agent.post(`/company/stock/${beer}/opening`).send({ quantity: 48, unitCost: 650 })).body.error).toBeUndefined();
     config = (await owner.agent.post('/company/pos/configs').send({ name: 'Comptoir' })).body.id;
     session = (await owner.agent.post(`/company/pos/configs/${config}/sessions`).send({ openingFloat: 20000 })).body.session.id;
   });
@@ -76,5 +80,33 @@ describe("Consignes d'emballages", () => {
     // Sans règlement : quantités seules.
     r = (await owner.agent.post('/company/pos/deposits/moves').send({ side: 'customer', kind: 'out', lines: [{ itemId: crate, quantity: 1 }] })).body;
     expect(r.moves[0]).toMatchObject({ settlement: 'none', contact: null });
+  });
+
+  it("ajoute la consigne au ticket d'une vente à emporter et la comptabilise au 4194 à la clôture", async () => {
+    expect((await owner.agent.post(`/company/pos/deposits/products/${service}`).send({ itemId: bottle })).body.error.code).toBe('not_a_good');
+    const linked = (await owner.agent.post(`/company/pos/deposits/products/${beer}`).send({ itemId: bottle, quantity: 1 })).body;
+    expect(linked.links).toEqual([expect.objectContaining({ product: 'Bière 65 cl', item: 'Bouteille 65 cl', quantity: 1 })]);
+    const cash = (await owner.agent.get('/company/pos/payment-methods')).body[0].id;
+    const s2 = (await owner.agent.post(`/company/pos/configs/${config}/sessions`).send({ openingFloat: 0 })).body.session.id;
+    expect((await owner.agent.get(`/company/pos/configs/${config}/catalog`)).body.find((p: any) => p.id === beer).deposit).toMatchObject({ itemId: bottle, unitPrice: 150, quantity: 1 });
+
+    const sell = (body: any) => owner.agent.post(`/company/pos/sessions/${s2}/orders`).send({ clientUuid: randomUUID(), ...body });
+    // Sur place : pas de consigne.
+    expect((await sell({ lines: [{ productId: beer, quantity: 2 }], payments: [{ methodId: cash, amount: 2000 }] })).body).toMatchObject({ totalTtc: 2000, depositTotal: 0, deposits: [] });
+    // À emporter : 6 bières + 6 × 150 de consigne ; payer seulement les bières est refusé.
+    expect((await sell({ deposit: true, contactId: koffi, lines: [{ productId: beer, quantity: 6 }], payments: [{ methodId: cash, amount: 6000 }] })).body.error.code).toBe('underpaid');
+    const t = (await sell({ deposit: true, contactId: koffi, lines: [{ productId: beer, quantity: 6 }], payments: [{ methodId: cash, amount: 7000 }] })).body;
+    expect(t).toMatchObject({ totalTtc: 6000, depositTotal: 900, change: 100, deposits: [{ name: 'Bouteille 65 cl', quantity: 6, unitPrice: 150, amount: 900 }] });
+    const d = (await owner.agent.get('/company/pos/deposits')).body;
+    expect(d.balances.find((b: any) => b.contact === 'Koffi (événements)' && b.itemId === bottle)).toMatchObject({ quantity: 10 });
+    const fromTicket = d.moves.find((m: any) => m.fromTicket);
+    expect((await owner.agent.post(`/company/pos/deposits/moves/${fromTicket.id}/cancel`)).body.error.code).toBe('linked_to_ticket');
+    const z = (await owner.agent.get(`/company/pos/sessions/${s2}/z-report`)).body;
+    expect(z).toMatchObject({ deposits: 900, sales: { ttc: 8000 } });
+
+    const before = await ledger('419400');
+    expect((await owner.agent.post(`/company/pos/sessions/${s2}/count`).send({ countedCash: 8900 })).body).toMatchObject({ difference: 0 });
+    expect((await owner.agent.post(`/company/pos/sessions/${s2}/close`).send({})).body.error).toBeUndefined();
+    expect(await ledger('419400')).toBe(before - 900);
   });
 });

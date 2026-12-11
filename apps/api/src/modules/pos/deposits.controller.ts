@@ -57,10 +57,13 @@ export class DepositsController {
     const moves = await trx.selectFrom('deposit_move as m').innerJoin('deposit_item as i', (j) => j.onRef('i.id', '=', 'm.item_id').onRef('i.company_id', '=', 'm.company_id'))
       .leftJoin('contact as c', 'c.id', 'm.contact_id').leftJoin('user_account as u', 'u.id', 'm.created_by')
       .select(['m.id', 'm.date', 'm.side', 'm.kind', 'm.quantity', 'm.unit_price as unitPrice', 'm.amount', 'm.note', 'm.cancelled_at as cancelledAt', 'm.created_at as createdAt',
-        'm.account_id as accountId', 'm.pos_session_id as posSessionId', 'm.contact_id as contactId', 'i.name as item', 'c.name as contact', 'u.full_name as createdBy'])
+        'm.account_id as accountId', 'm.pos_session_id as posSessionId', 'm.pos_order_id as posOrderId', 'm.contact_id as contactId', 'i.name as item', 'c.name as contact', 'u.full_name as createdBy'])
       .$if(!!contactId, (q) => q.where('m.contact_id', '=', contactId!))
       .orderBy('m.created_at', 'desc').limit(100).execute();
+    const links = await trx.selectFrom('product_deposit as d').innerJoin('product as p', (j) => j.onRef('p.id', '=', 'd.product_id').onRef('p.company_id', '=', 'd.company_id'))
+      .select(['d.product_id as productId', 'p.name as product', 'p.unit', 'd.item_id as itemId', 'd.quantity']).orderBy('p.name').execute();
     return {
+      links: links.map((l) => ({ ...l, quantity: Number(l.quantity), item: items.find((i) => i.id === l.itemId)?.name ?? '' })),
       items: items.map((i) => {
         const fromSuppliers = total(i.id, 'supplier'), atCustomers = total(i.id, 'customer');
         return { id: i.id, name: i.name, unitPrice: Number(i.unit_price), archived: !!i.archived_at, fromSuppliers, atCustomers, onHand: fromSuppliers - atCustomers };
@@ -69,7 +72,7 @@ export class DepositsController {
         side: s.side, contactId: s.contact_id, contact: contacts.find((c) => c.id === s.contact_id)?.name ?? null,
         itemId: s.item_id, item: items.find((i) => i.id === s.item_id)?.name ?? '', quantity: Number(s.q), amount: round(Number(s.v)),
       })).sort((a, b) => a.side.localeCompare(b.side) || (a.contact ?? '').localeCompare(b.contact ?? '')),
-      moves: moves.map((m) => ({ ...m, unitPrice: Number(m.unitPrice), amount: Number(m.amount), settlement: m.posSessionId ? 'register' : m.accountId ? 'account' : 'none', label: LABELS[m.side][m.kind] })),
+      moves: moves.map((m) => ({ ...m, fromTicket: !!m.posOrderId, unitPrice: Number(m.unitPrice), amount: Number(m.amount), settlement: m.posSessionId ? 'register' : m.accountId ? 'account' : 'none', label: LABELS[m.side][m.kind] })),
     };
   }
 
@@ -190,6 +193,7 @@ export class DepositsController {
       const m = await trx.selectFrom('deposit_move').selectAll().where('id', '=', id).forUpdate().executeTakeFirst();
       if (!m) throw notFound('Mouvement');
       if (m.cancelled_at) throw conflict('Ce mouvement est déjà annulé.', 'already_cancelled');
+      if (m.pos_order_id) throw conflict('Consigne encaissée avec un ticket de caisse : quand le client rapporte les vides, enregistrez un retour du client.', 'linked_to_ticket');
       // Lignes sœurs : même création, même règlement.
       const group = await trx.selectFrom('deposit_move').selectAll().where(sql<boolean>`(created_at, created_by) = (SELECT created_at, created_by FROM deposit_move WHERE id = ${id})`).where('side', '=', m.side)
         .where('kind', '=', m.kind).where('cancelled_at', 'is', null).forUpdate().execute();
@@ -213,6 +217,28 @@ export class DepositsController {
       }
       await trx.updateTable('deposit_move').set({ cancelled_at: new Date(), cancelled_by: t.ctx.userId }).where('id', 'in', group.map((g) => g.id)).execute();
       await this.audit.tenant(trx, t.ctx, { action: 'deposit.cancelled', entityType: 'deposit_move', entityId: id, data: { lines: group.length } });
+      return this.overview(trx);
+    });
+  }
+
+  /** Lie un article à son emballage consigné (quantité par unité vendue), ou retire le lien (itemId null). */
+  @Permission('pos.session_close')
+  @Post('products/:productId')
+  link(@Tenant() t: TenantInfo, @Param('productId') productId: string, @Body() body: unknown) {
+    const input = parse(z.object({ itemId: uuid('Emballage introuvable').nullable(), quantity: z.coerce.number().positive().max(1000).default(1) }).strict(), body);
+    if (!isUuid(productId)) throw notFound('Article');
+    return this.db.tenant(t.ctx, async (trx) => {
+      const p = await trx.selectFrom('product').select(['id', 'name', 'kind']).where('id', '=', productId).executeTakeFirst();
+      if (!p) throw notFound('Article');
+      if (p.kind !== 'good') throw badRequest('Seul un article stocké (pas un service) peut porter une consigne.', undefined, 'not_a_good');
+      if (input.itemId === null) await trx.deleteFrom('product_deposit').where('product_id', '=', productId).execute();
+      else {
+        const i = await trx.selectFrom('deposit_item').select(['id', 'archived_at']).where('id', '=', input.itemId).executeTakeFirst();
+        if (!i || i.archived_at) throw notFound('Emballage');
+        await trx.insertInto('product_deposit').values({ company_id: t.companyId, product_id: productId, item_id: input.itemId, quantity: input.quantity })
+          .onConflict((oc) => oc.columns(['company_id', 'product_id']).doUpdateSet({ item_id: input.itemId!, quantity: input.quantity, updated_at: new Date() })).execute();
+      }
+      await this.audit.tenant(trx, t.ctx, { action: 'deposit.product_linked', entityType: 'product', entityId: productId, data: { product: p.name, ...input } });
       return this.overview(trx);
     });
   }

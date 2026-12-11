@@ -41,6 +41,8 @@ export interface PaymentInput { methodId: string; amount: number; reference?: st
 export interface OrderInput {
   clientUuid: string; seq?: number; soldAt?: string; offline?: boolean; contactId?: string | null;
   lines: OrderLineInput[]; payments: PaymentInput[]; approval?: { userId: string; pin: string } | null; tabId?: string | null;
+  /** Vente à emporter : la consigne des emballages liés aux articles est ajoutée au ticket. */
+  deposit?: boolean;
 }
 export interface RefundInput {
   clientUuid: string; sessionId: string; reason: string; restock: boolean; lines: { lineId: string; quantity: number }[]; payments?: PaymentInput[];
@@ -323,7 +325,10 @@ export class PosService {
         .where('p.archived_at', 'is', null).where('p.pos_available', '=', true).where((eb) => eb.or([eb('p.site_id', 'is', null), eb('p.site_id', '=', r.site_id)]))
         .orderBy('p.name').limit(5000).execute();
       const pending = await this.pendingStock(trx, r.warehouse_id);
+      const links = t.features.has('deposits') ? await trx.selectFrom('product_deposit as d').innerJoin('deposit_item as i', (j) => j.onRef('i.id', '=', 'd.item_id').onRef('i.company_id', '=', 'd.company_id'))
+        .select(['d.product_id', 'd.item_id', 'd.quantity', 'i.name', 'i.unit_price']).where('i.archived_at', 'is', null).execute() : [];
       return rows.map((p) => ({
+        deposit: ((k) => (k ? { itemId: k.item_id, name: k.name, quantity: n(k.quantity), unitPrice: n(k.unit_price) } : null))(links.find((k) => k.product_id === p.id)),
         id: p.id, code: p.code, barcode: p.barcode, name: p.name, kind: p.kind, unit: p.unit, category: p.category, categoryId: p.categoryId, vatRate: n(p.vatRate),
         photo: p.photoAt ? `/company/products/${p.id}/photo?v=${new Date(p.photoAt).getTime()}` : null,
         price: franc(n(p.salePrice) * (1 + n(p.vatRate) / 100)),
@@ -523,6 +528,14 @@ export class PosService {
       }
       for (const [acc, v] of revenue) lines.push({ account: acc, label: `${label} — ventes`, ...side(-v) });
       for (const [rate, v] of vat) lines.push({ account: ACCOUNTS.vatCollected, label: `TVA facturée ${rate} % — ${s.number}`, ...side(-v) });
+      // Consignes encaissées avec les ventes : dette envers les clients (4194), pas un produit.
+      const dep = n((await trx.selectFrom('pos_order').select(sql<string>`coalesce(sum(deposit_total) FILTER (WHERE type = 'sale'), 0)`.as('v')).where('session_id', '=', id).executeTakeFirstOrThrow()).v);
+      if (dep) {
+        if (!(await trx.selectFrom('ledger_account').select('code').where('code', '=', '419400').executeTakeFirst())) {
+          await trx.insertInto('ledger_account').values({ company_id: t.companyId, code: '419400', name: 'Clients, dettes pour emballages et matériel consignés' }).execute();
+        }
+        lines.push({ account: '419400', label: `${label} — consignes d'emballages`, ...side(-dep) });
+      }
       const entry = lines.some((l) => (l.debit ?? 0) || (l.credit ?? 0))
         ? await this.accounting.postEntry(trx, t, { journal: 'CA', date, label, reference: s.number, sourceType: 'pos_session', sourceId: id, lines }) : null;
 
@@ -668,6 +681,22 @@ export class PosService {
    * Paiements d'une vente : moyens autorisés sur la caisse, pas de crédit (le total est réglé), monnaie rendue
    * sur les espèces seulement. Renvoie les paiements à enregistrer (espèces gardées = reçu − rendu) et le rendu.
    */
+  /** Consigne des emballages liés aux articles vendus : quantité arrondie à l'emballage entier, au prix de l'emballage. */
+  private async depositsFor(trx: TenantTrx, lines: { productId: string; quantity: number }[]) {
+    const ids = [...new Set(lines.map((l) => l.productId))];
+    const links = await trx.selectFrom('product_deposit as d').innerJoin('deposit_item as i', (j) => j.onRef('i.id', '=', 'd.item_id').onRef('i.company_id', '=', 'd.company_id'))
+      .select(['d.product_id', 'd.item_id', 'd.quantity', 'i.unit_price', 'i.archived_at']).where('d.product_id', 'in', ids).execute();
+    const byItem = new Map<string, { quantity: number; unitPrice: number }>();
+    for (const l of lines) {
+      const k = links.find((x) => x.product_id === l.productId);
+      if (!k || k.archived_at) continue;
+      const cur = byItem.get(k.item_id) ?? { quantity: 0, unitPrice: n(k.unit_price) };
+      cur.quantity += l.quantity * n(k.quantity); byItem.set(k.item_id, cur);
+    }
+    return [...byItem.entries()].map(([itemId, v]) => { const quantity = Math.ceil(v.quantity - 1e-9); return { itemId, quantity, unitPrice: v.unitPrice, amount: franc(quantity * v.unitPrice) }; })
+      .filter((d) => d.quantity > 0 && d.amount > 0);
+  }
+
   private async settle(trx: TenantTrx, configId: string, ttc: number, payments: PaymentInput[]) {
     const ids = [...new Set(payments.map((p) => p.methodId))];
     const methods = ids.length ? await trx.selectFrom('payment_method as m')
@@ -695,7 +724,7 @@ export class PosService {
   private async insertOrder(trx: TenantTrx, t: TenantInfo, o: {
     clientUuid: string; session: { id: string; site_id: string; config_id: string }; type: 'sale' | 'refund'; seq?: number; soldAt: Date; offline: boolean;
     contactId: string | null; originOrderId?: string | null; approvedBy?: string | null; reason?: string | null; restock?: boolean; lines: Line[];
-    payments: { methodId: string; amount: number; tendered: number | null; reference: string | null }[]; change: number;
+    payments: { methodId: string; amount: number; tendered: number | null; reference: string | null }[]; change: number; depositTotal?: number;
   }) {
     const { seq, number } = await this.allocateSeq(trx, o.session.config_id, o.seq);
     const id = uuidv7();
@@ -704,6 +733,7 @@ export class PosService {
       company_id: t.companyId, id, client_uuid: o.clientUuid, site_id: o.session.site_id, config_id: o.session.config_id, session_id: o.session.id, seq, number, type: o.type,
       origin_order_id: o.originOrderId ?? null, contact_id: o.contactId, cashier_id: t.ctx.userId, approved_by: o.approvedBy ?? null, reason: o.reason ?? null, restock: o.restock ?? true,
       total_discount: totals.discount, total_ht: totals.ht, total_vat: totals.vat, total_ttc: totals.ttc, change_given: o.change, public_token: sha256(this.shareSecret(id)), sold_at: o.soldAt, offline: o.offline,
+      deposit_total: o.depositTotal ?? 0,
     }).returning('id').executeTakeFirstOrThrow();
     if (o.lines.length) await trx.insertInto('pos_order_line').values(o.lines.map((l, i) => ({
       company_id: t.companyId, order_id: row.id, position: i + 1, product_id: l.productId, product_kind: l.kind, description: l.description, unit: l.unit, quantity: l.quantity,
@@ -763,10 +793,17 @@ export class PosService {
       if (!input.approval) throw forbidden(`Remise au-delà du plafond de la caisse (${cap} %) sur ${over.map((l) => l.description).join(', ')} : un responsable doit la valider.`, 'discount_needs_approval');
       approvedBy = (await this.checkPin(trx, t, input.approval)).id;
     }
-    const { payments, change } = await this.settle(trx, r.id, ttc, input.payments);
+    const deposits = input.deposit && t.features.has('deposits') ? await this.depositsFor(trx, lines) : [];
+    const depositTotal = deposits.reduce((a, d) => a + d.amount, 0);
+    const { payments, change } = await this.settle(trx, r.id, ttc + depositTotal, input.payments);
     const soldAt = input.soldAt ? new Date(input.soldAt) : new Date();
     if (soldAt.getTime() > Date.now() + 5 * 60_000) throw badRequest("L'heure de vente est dans le futur : vérifiez l'horloge de l'appareil.", undefined, 'future_sale');
-    const o = await this.insertOrder(trx, t, { clientUuid: input.clientUuid, session: s, type: 'sale', seq: input.seq, soldAt, offline: !!input.offline, contactId, approvedBy, lines, payments, change });
+    const o = await this.insertOrder(trx, t, { clientUuid: input.clientUuid, session: s, type: 'sale', seq: input.seq, soldAt, offline: !!input.offline, contactId, approvedBy, lines, payments, change, depositTotal });
+    // Emballages emportés : suivis chez le client (ou les clients de passage) comme un prêt consigné réglé au tiroir.
+    if (deposits.length) await trx.insertInto('deposit_move').values(deposits.map((d) => ({
+      company_id: t.companyId, date: soldAt.toISOString().slice(0, 10), side: 'customer' as const, kind: 'out' as const, contact_id: contactId, item_id: d.itemId, quantity: d.quantity,
+      unit_price: d.unitPrice, amount: d.amount, pos_session_id: s.id, pos_order_id: o.id, note: `Ticket ${o.number}`, created_by: t.ctx.userId,
+    }))).execute();
     if (input.tabId) {
       // Addition encaissée : soldée par ce ticket. Hors ligne, la vente a eu lieu : elle est gardée même si l'addition a été soldée ailleurs.
       const tab = await trx.selectFrom('pos_tab').select(['id', 'name', 'status']).where('id', '=', input.tabId).forUpdate().executeTakeFirst();
@@ -868,7 +905,7 @@ export class PosService {
         'o.change_given as change', 'o.reason', 'o.restock', 'o.offline', 'o.site_id as siteId', 'o.session_id as sessionId', 'x.number as sessionNumber', 'x.status as sessionStatus',
         'r.id as configId', 'r.name as configName', 'r.printer_width as printerWidth', 'r.receipt_header as receiptHeader', 'r.receipt_footer as receiptFooter',
         's.name as siteName', 's.address as siteAddress', 's.phone as sitePhone', 'u.full_name as cashier', 'a.full_name as approvedBy',
-        'o.contact_id as contactId', 'c.name as customer', 'c.email as customerEmail', 'c.phone as customerPhone', 'o.origin_order_id as originId', 'og.number as originNumber'])
+        'o.contact_id as contactId', 'c.name as customer', 'c.email as customerEmail', 'c.phone as customerPhone', 'o.origin_order_id as originId', 'og.number as originNumber', 'o.deposit_total as depositTotal'])
       .where('o.id', '=', id).executeTakeFirst();
     if (!o) throw notFound('Ticket');
     const lines = (await trx.selectFrom('pos_order_line').selectAll().where('order_id', '=', id).orderBy('position').execute()).map((l) => ({
@@ -879,7 +916,9 @@ export class PosService {
       .select(['m.name as method', 'm.type', 'p.amount', 'p.tendered', 'p.reference']).where('p.order_id', '=', id).execute()).map((p) => ({ ...p, amount: n(p.amount), tendered: p.tendered == null ? null : n(p.tendered) }));
     const vat = new Map<number, { rate: number; ht: number; vat: number }>();
     for (const l of lines) { const v = vat.get(l.vatRate) ?? { rate: l.vatRate, ht: 0, vat: 0 }; v.ht += l.totalHt; v.vat += l.totalVat; vat.set(l.vatRate, v); }
-    return { ...o, totalHt: n(o.totalHt), totalVat: n(o.totalVat), totalTtc: n(o.totalTtc), totalDiscount: n(o.totalDiscount), change: n(o.change), lines, payments,
+    const deposits = n(o.depositTotal) ? (await trx.selectFrom('deposit_move as d').innerJoin('deposit_item as i', (j) => j.onRef('i.id', '=', 'd.item_id').onRef('i.company_id', '=', 'd.company_id'))
+      .select(['i.name', 'd.quantity', 'd.unit_price', 'd.amount']).where('d.pos_order_id', '=', id).execute()).map((d) => ({ name: d.name, quantity: d.quantity, unitPrice: n(d.unit_price), amount: n(d.amount) })) : [];
+    return { ...o, totalHt: n(o.totalHt), totalVat: n(o.totalVat), totalTtc: n(o.totalTtc), totalDiscount: n(o.totalDiscount), change: n(o.change), lines, payments, depositTotal: n(o.depositTotal), deposits,
       vat: [...vat.values()].sort((a, b) => b.rate - a.rate) };
   }
 
@@ -980,7 +1019,7 @@ export class PosService {
     return this.db.tenant(t.ctx, async (trx) => {
       const raw = await this.session(trx, t, id);
       const s = this.sessionOut(await this.sessionRows(trx, t).where('x.id', '=', id).executeTakeFirstOrThrow())!;
-      const orders = await trx.selectFrom('pos_order').select(['type', 'total_ht', 'total_vat', 'total_ttc', 'total_discount']).where('session_id', '=', id).execute();
+      const orders = await trx.selectFrom('pos_order').select(['type', 'total_ht', 'total_vat', 'total_ttc', 'total_discount', 'deposit_total']).where('session_id', '=', id).execute();
       const agg = (type: 'sale' | 'refund') => {
         const xs = orders.filter((o) => o.type === type);
         return { count: xs.length, ht: xs.reduce((a, o) => a + n(o.total_ht), 0), vat: xs.reduce((a, o) => a + n(o.total_vat), 0), ttc: xs.reduce((a, o) => a + n(o.total_ttc), 0), discount: xs.reduce((a, o) => a + n(o.total_discount), 0) };
@@ -1001,6 +1040,7 @@ export class PosService {
       const entry = raw.entry_id ? await trx.selectFrom('journal_entry').select('number').where('id', '=', raw.entry_id).executeTakeFirst() : undefined;
       return {
         kind: raw.status === 'closed' ? 'Z' : 'X', session: { ...s, expectedCash: expected }, company: await this.header(trx, t), entryNumber: entry?.number ?? null,
+        deposits: orders.filter((o) => o.type === 'sale').reduce((a, o) => a + n(o.deposit_total), 0),
         sales, refunds, net: { ht: sales.ht - refunds.ht, vat: sales.vat - refunds.vat, ttc: sales.ttc - refunds.ttc }, average: sales.count ? franc(sales.ttc / sales.count) : 0,
         byMethod: byMethod.map((m) => ({ method: m.method, type: m.type, in: n(m.in), out: n(m.out), net: n(m.in) - n(m.out), count: n(m.count) })),
         byVat: byVat.map((v) => ({ rate: n(v.rate), ht: n(v.ht), vat: n(v.vat) })),

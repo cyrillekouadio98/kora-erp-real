@@ -64,6 +64,11 @@ export function PosTicket({ t, width = 80 }: { t: any; width?: number }) {
       </div>
       {t.totalDiscount > 0 && <div className="tk-row small"><span>Dont remises</span><span>{money(t.totalDiscount)}</span></div>}
       <div className="tk-total"><span>{refund ? 'REMBOURSÉ TTC' : 'TOTAL TTC'}</span><b>{money(t.totalTtc)}</b></div>
+      {t.depositTotal > 0 && <div className="tk-sub">
+        {(t.deposits ?? []).map((d: any, i: number) => <div key={i} className="tk-row"><span>Consigne {qty(d.quantity)} × {d.name} à {money(d.unitPrice)}</span><span>{money(d.amount)}</span></div>)}
+        <div className="tk-row"><b>À PAYER (consigne comprise)</b><b>{money(t.totalTtc + t.depositTotal)}</b></div>
+        <div className="small">La consigne est remboursée au retour des emballages vides.</div>
+      </div>}
       <div className="tk-sub">
         {t.payments.map((p: any, i: number) => <div key={i} className="tk-row"><span>{p.method}{p.tendered ? ' reçues' : ''}{p.reference ? ` (${p.reference})` : ''}</span><span>{money(p.tendered ?? p.amount)}</span></div>)}
         {t.change > 0 && <div className="tk-row"><b>Monnaie rendue</b><b>{money(t.change)}</b></div>}
@@ -102,6 +107,7 @@ export function ZReport({ r }: { r: any }) {
         {r.byVat.map((v: any) => <div key={v.rate} className="tk-row"><span>TVA {v.rate} % sur {money(v.ht)}</span><span>{money(v.vat)}</span></div>)}
       </div>
       <div className="tk-total"><span>CHIFFRE NET TTC</span><b>{money(r.net.ttc)}</b></div>
+      {r.deposits > 0 && <div className="tk-row"><span>Consignes encaissées avec les ventes (hors chiffre)</span><span>{money(r.deposits)}</span></div>}
       <div className="tk-sub">
         <b>Encaissements nets</b>
         {r.byMethod.map((m: any) => <div key={m.method} className="tk-row"><span>{m.method}{m.out ? ` (− ${money(m.out)} remboursés)` : ''}</span><span>{money(m.net)}</span></div>)}
@@ -128,5 +134,5 @@ export function ZReport({ r }: { r: any }) {
 /** Texte du ticket pour WhatsApp (avec le lien de consultation quand il est connu). */
 export function ticketText(t: any, url?: string | null) {
   const lines = t.lines.map((l: any) => `${qty(l.quantity)} × ${l.description} : ${money(l.totalTtc)}`).join('\n');
-  return `${t.company?.name ?? ''}\n${t.type === 'refund' ? 'Avoir' : 'Ticket'} ${t.number} du ${time(t.soldAt)}\n${lines}\nTotal TTC : ${money(t.totalTtc)}${url ? `\n\nVotre ticket : ${url}` : ''}\nMerci de votre visite !`;
+  return `${t.company?.name ?? ''}\n${t.type === 'refund' ? 'Avoir' : 'Ticket'} ${t.number} du ${time(t.soldAt)}\n${lines}\nTotal TTC : ${money(t.totalTtc)}${t.depositTotal > 0 ? `\nConsigne des emballages : ${money(t.depositTotal)}\nÀ payer : ${money(t.totalTtc + t.depositTotal)}` : ''}${url ? `\n\nVotre ticket : ${url}` : ''}\nMerci de votre visite !`;
 }

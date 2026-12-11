@@ -128,6 +128,7 @@ export default function PosScreen() {
     setQ(''); focus();
   };
   const tabsOn = !!ctx?.features?.includes('pos_tabs');
+  const [takeaway, setTakeaway] = useState(false);
   const tabLines = () => cart.map((l) => ({ productId: l.productId, quantity: l.quantity, ...(l.unitPrice !== l.listPrice ? { unitPrice: l.unitPrice } : {}), ...(l.discountPct ? { discountPct: l.discountPct } : {}), ...(l.discountAmount ? { discountAmount: l.discountAmount } : {}) }));
   const clearCart = () => { setCart([]); setSelected(null); setContactId(''); setTab(null); };
   const showTabs = () => run(async () => { setTabs(await api<any[]>(`/company/pos/configs/${id}/tabs`)); setTabName(''); setModal('tabs'); });
@@ -210,24 +211,37 @@ export default function PosScreen() {
   const paid = pay ? methods.map((m) => ({ m, v: num(pay[m.id] ?? '') })) : [];
   const cashIn = paid.filter((x) => x.m.type === 'cash').reduce((a, x) => a + x.v, 0);
   const otherIn = paid.filter((x) => x.m.type !== 'cash').reduce((a, x) => a + x.v, 0);
-  const missing = Math.max(0, totals.ttc - cashIn - otherIn);
-  const change = Math.max(0, cashIn + otherIn - totals.ttc);
-  const nonCashOver = otherIn > totals.ttc;
+  // Consigne des emballages (vente à emporter) : même calcul que le serveur, emballages entiers par type.
+  const deposits = useMemo(() => {
+    const by = new Map<string, { name: string; quantity: number; unitPrice: number }>();
+    for (const l of cart) {
+      const d = catalog.find((p) => p.id === l.productId)?.deposit;
+      if (!d) continue;
+      const cur = by.get(d.itemId) ?? { name: d.name, quantity: 0, unitPrice: d.unitPrice };
+      cur.quantity += l.quantity * d.quantity; by.set(d.itemId, cur);
+    }
+    return [...by.values()].map((d) => { const quantity = Math.ceil(d.quantity - 1e-9); return { ...d, quantity, amount: Math.round(quantity * d.unitPrice) }; }).filter((d) => d.amount > 0);
+  }, [cart, catalog]);
+  const depositTotal = takeaway ? deposits.reduce((a, d) => a + d.amount, 0) : 0;
+  const due = totals.ttc + depositTotal;
+  const missing = Math.max(0, due - cashIn - otherIn);
+  const change = Math.max(0, cashIn + otherIn - due);
+  const nonCashOver = otherIn > due;
   const notes = useMemo(() => {
-    const t = totals.ttc, out = new Set<number>();
+    const t = due, out = new Set<number>();
     for (const step of [500, 1000, 2000, 5000, 10000]) { const v = Math.ceil(t / step) * step; if (v > t) out.add(v); }
     return [...out].sort((a, b) => a - b).slice(0, 4);
-  }, [totals.ttc]);
+  }, [due]);
   const rest = (methodId: string) => {
     const others = paid.filter((x) => x.m.id !== methodId).reduce((a, x) => a + x.v, 0);
-    setPay({ ...pay!, [methodId]: String(Math.max(0, totals.ttc - others)) });
+    setPay({ ...pay!, [methodId]: String(Math.max(0, due - others)) });
   };
 
   const buildOrder = (appr?: { userId: string; pin: string } | null) => ({
     clientUuid: newUuid(), seq: lastSeq.current + 1, soldAt: new Date().toISOString(), contactId: contactId || null,
     lines: cart.map((l) => ({ productId: l.productId, quantity: l.quantity, unitPrice: l.unitPrice, ...(l.discountPct ? { discountPct: l.discountPct } : {}), ...(l.discountAmount ? { discountAmount: l.discountAmount } : {}) })),
     payments: paid.filter((x) => x.v > 0).map((x) => ({ methodId: x.m.id, amount: Math.round(x.v), ...(refs[x.m.id] ? { reference: refs[x.m.id] } : {}) })),
-    ...(appr ? { approval: appr } : {}), ...(tab ? { tabId: tab.id } : {}),
+    ...(appr ? { approval: appr } : {}), ...(tab ? { tabId: tab.id } : {}), ...(depositTotal ? { deposit: true } : {}),
   });
 
   /** Ticket affiché pour une vente gardée hors ligne (le serveur le recalculera à l'identique). */
@@ -242,13 +256,14 @@ export default function PosScreen() {
     });
     return { number: `${config.ticketPrefix}-${String(o.seq).padStart(6, '0')}`, type: 'sale', soldAt: o.soldAt, offline: true, company: kit.company, siteName: kit.site?.name, siteAddress: kit.site?.address,
       sitePhone: kit.site?.phone, configName: config.name, sessionNumber: session.number, cashier: me.user.fullName, customer: customers.find((c) => c.id === contactId)?.name ?? null,
-      receiptHeader: config.receiptHeader, receiptFooter: config.receiptFooter, lines, vat: [...vat.values()], totalHt: totals.ht, totalVat: totals.vat, totalTtc: totals.ttc, totalDiscount: totals.discount, change, payments };
+      receiptHeader: config.receiptHeader, receiptFooter: config.receiptFooter, lines, vat: [...vat.values()], totalHt: totals.ht, totalVat: totals.vat, totalTtc: totals.ttc, totalDiscount: totals.discount, change, payments,
+      depositTotal, deposits: takeaway ? deposits : [] };
   };
 
   const done = (t: any) => {
     lastSeq.current = Math.max(lastSeq.current + 1, seqOf(t.number));
     kitGet(id).then((k) => k && kitSave({ ...k, lastSeq: lastSeq.current }));
-    setTicket(t); setShare({ email: t.customerEmail ?? '', phone: t.customerPhone ?? '' }); setPay(null); setApproval(null); setCart([]); setSelected(null); setContactId(''); setTab(null);
+    setTicket(t); setShare({ email: t.customerEmail ?? '', phone: t.customerPhone ?? '' }); setPay(null); setApproval(null); setCart([]); setSelected(null); setContactId(''); setTab(null); setTakeaway(false);
     if (config?.autoPrint) setTimeout(() => window.print(), 300);
   };
 
@@ -437,8 +452,13 @@ export default function PosScreen() {
       {pay && (
         <div className="modal-back" onClick={() => setPay(null)}>
           <form className="modal" style={{ width: 'min(560px, 100%)' }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (!missing && !nonCashOver) sell(); }}>
-            <h2 style={{ margin: 0 }}>Encaisser {money(totals.ttc)}</h2>
+            <h2 style={{ margin: 0 }}>Encaisser {money(due)}</h2>
             <Alert>{!approval && error}</Alert>
+            {deposits.length > 0 && <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+              <input type="checkbox" style={{ marginTop: 3 }} checked={takeaway} onChange={(e) => { setTakeaway(e.target.checked); setPay(Object.fromEntries(methods.map((m) => [m.id, '']))); }} />
+              <span><b>À emporter : consigne des emballages</b>{' '}(+ {money(deposits.reduce((a, d) => a + d.amount, 0))})
+                <span className="small muted" style={{ display: 'block' }}>{deposits.map((d) => `${d.quantity.toLocaleString('fr-FR')} × ${d.name} à ${money(d.unitPrice)}`).join(' · ')}. Remboursée au retour des vides (Point de vente → Consignes).</span></span>
+            </label>}
             <div className="pos-methods">
               {methods.map((m, i) => (
                 <div key={m.id} className="pos-method">

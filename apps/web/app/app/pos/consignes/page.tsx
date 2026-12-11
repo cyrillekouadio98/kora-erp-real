@@ -26,6 +26,8 @@ export default function Deposits() {
   const [kind, setKind] = useState<'out' | 'return'>('out');
   const [form, setForm] = useState<{ contactId: string; via: string; date: string; note: string; lines: { itemId: string; quantity: string; unitPrice: string }[] }>({ contactId: '', via: '', date: today(), note: '', lines: [] });
   const [item, setItem] = useState({ name: '', unitPrice: '' });
+  const [products, setProducts] = useState<any[]>([]);
+  const [link, setLink] = useState({ productId: '', itemId: '', quantity: '1' });
   const [done, setDone] = useState('');
   const { busy, error, run } = useAction();
 
@@ -35,6 +37,7 @@ export default function Deposits() {
     api<any[]>('/company/contacts').then(setContacts, () => {});
     api<any[]>('/company/treasury/accounts').then((a) => setAccounts(a.filter((x) => !x.archivedAt)), () => {});
     api<any[]>('/company/pos/configs').then(setConfigs, () => {});
+    api<any[]>('/company/products').then((p) => setProducts(p.filter((x) => x.kind === 'good')), () => {});
   }, [load]);
 
   const items = (d?.items ?? []).filter((i: any) => !i.archived);
@@ -68,6 +71,9 @@ export default function Deposits() {
     setD(await api(`/company/pos/deposits/moves/${m.id}/cancel`, { body: {} })); setDone('Mouvement annulé.');
   });
   const addItem = () => run(async () => { setD(await api('/company/pos/deposits/items', { body: { name: item.name, unitPrice: num(item.unitPrice) } })); setItem({ name: '', unitPrice: '' }); });
+  const saveLink = (productId: string, itemId: string | null, quantity = 1) => run(async () => {
+    setD(await api(`/company/pos/deposits/products/${productId}`, { body: { itemId, quantity } })); setLink({ productId: '', itemId: '', quantity: '1' });
+  });
   const patchItem = (i: any, body: any) => run(async () => setD(await api(`/company/pos/deposits/items/${i.id}`, { method: 'PATCH', body })));
 
   if (!d) return <><div className="page-head"><h1>Consignes</h1></div><Alert>{error}</Alert></>;
@@ -134,8 +140,8 @@ export default function Deposits() {
           {d.moves.map((m: any) => <tr key={m.id} style={m.cancelledAt ? { opacity: 0.5 } : undefined}>
             <td>{date(m.date)}</td><td>{m.label}{m.cancelledAt && <> <Pill tone="crit">Annulé</Pill></>}{m.note && <div className="small muted">{m.note}</div>}</td>
             <td>{m.contact ?? (m.side === 'customer' ? 'Client de passage' : '')}</td><td>{m.item}</td><td className="n">{m.quantity.toLocaleString('fr-FR')}</td><td className="n">{money(m.amount)}</td>
-            <td className="small">{m.settlement === 'register' ? 'Tiroir de caisse' : m.settlement === 'account' ? 'Compte de trésorerie' : '—'}</td>
-            <td>{manager && !m.cancelledAt && <button className="btn sm" disabled={busy} onClick={() => cancel(m)}>Annuler</button>}</td></tr>)}
+            <td className="small">{m.fromTicket ? 'Avec la vente' : m.settlement === 'register' ? 'Tiroir de caisse' : m.settlement === 'account' ? 'Compte de trésorerie' : '—'}</td>
+            <td>{manager && !m.cancelledAt && !m.fromTicket && <button className="btn sm" disabled={busy} onClick={() => cancel(m)}>Annuler</button>}</td></tr>)}
           {!d.moves.length && <tr><td colSpan={8} className="muted" style={{ textAlign: 'center' }}>Aucun mouvement.</td></tr>}
         </tbody></table></div>
       </section>
@@ -153,6 +159,26 @@ export default function Deposits() {
           <Field label="Consigne (FCFA)" inputMode="numeric" value={item.unitPrice} onChange={(e) => setItem({ ...item, unitPrice: e.target.value })} />
           <button className="btn" disabled={busy || item.name.trim().length < 2}>Ajouter</button>
         </form>
+      </section>}
+
+      {manager && items.length > 0 && <section className="card" style={{ display: 'grid', gap: 10 }}>
+        <header><h2>Consigne à la caisse</h2></header>
+        <p className="small muted" style={{ margin: 0 }}>Liez un article à son emballage : quand le caissier coche « À emporter » à l&apos;encaissement, la consigne s&apos;ajoute au ticket et les emballages sont suivis chez le client. Sur place, rien ne change.</p>
+        {d.links.length > 0 && <div className="table-wrap"><table><thead><tr><th>Article</th><th>Emballage</th><th className="n">Par unité vendue</th><th /></tr></thead><tbody>
+          {d.links.map((l: any) => <tr key={l.productId}><td>{l.product}</td><td>{l.item}</td><td className="n">{l.quantity.toLocaleString('fr-FR')}</td>
+            <td><button className="btn sm" disabled={busy} onClick={() => saveLink(l.productId, null)}>Retirer</button></td></tr>)}
+        </tbody></table></div>}
+        <form className="row" style={{ alignItems: 'end' }} onSubmit={(e) => { e.preventDefault(); saveLink(link.productId, link.itemId, num(link.quantity) || 1); }}>
+          <label className="field">Article
+            <select className="input" value={link.productId} onChange={(e) => setLink({ ...link, productId: e.target.value })}>
+              <option value="">Choisir…</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <label className="field">Emballage
+            <select className="input" value={link.itemId} onChange={(e) => setLink({ ...link, itemId: e.target.value })}>
+              <option value="">Choisir…</option>{items.map((i: any) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></label>
+          <Field label="Emballages par unité" inputMode="decimal" value={link.quantity} onChange={(e) => setLink({ ...link, quantity: e.target.value })} />
+          <button className="btn" disabled={busy || !link.productId || !link.itemId}>Lier</button>
+        </form>
+        <p className="small muted" style={{ margin: 0 }}>Exemple : « Bière 65 cl » → « Bouteille 65 cl », 1 par unité. Un article vendu au casier de 24 → « Casier 24 bouteilles », 1 par unité.</p>
       </section>}
     </>
   );
